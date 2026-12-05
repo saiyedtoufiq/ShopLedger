@@ -1,0 +1,51 @@
+# ShopLedger API
+
+The API is served by the same Express app as the browser UI. Send JSON request bodies with `Content-Type: application/json`. Amounts are in Indian rupees. The server resolves submitted product IDs against its catalog and supplies prices.
+
+## Catalog and pricing
+
+| Method and path | Parameters | Success response |
+| --- | --- | --- |
+| `GET /api/products` | Optional `category` (or `all`) and `search` (name, SKU, or HSN) | Array of products with GST percentage and physical, reserved, and sellable stock |
+| `GET /api/coupons` | | Array of active coupon definitions |
+| `POST /api/pricing/preview` | `items` array of `{ "id": 1, "qty": 2 }` objects and optional `coupon` | `{ totals, couponStatus }`, including per-line figures and the CGST/SGST split |
+
+The preview skips unknown items and quantities that fail its positive-quantity check. An invalid coupon appears in `couponStatus`, and the returned totals exclude its discount. Checkout validates stock and rejects invalid coupons.
+
+## Orders and invoices
+
+| Method and path | Parameters | Success response |
+| --- | --- | --- |
+| `GET /api/orders` | Optional `search` (ID, customer, or coupon), `status` (`all`, `completed`, `pending`, or `cancelled`), `from`, and `to` | Array of orders |
+| `GET /api/orders/:id` | Order ID | Stored order |
+| `POST /api/orders` | See example below | `201` with the saved order |
+| `POST /api/orders/:id/cancel` | Optional JSON `reason` | Updated order |
+| `GET /orders/:id/invoice` | Order ID | Printable HTML |
+
+`POST /api/orders` requires a nonempty `items` array. Use a positive integer quantity per product, and supply a registered `customerId` for khata billing. The UI offers `cash`, `upi`, and `khata` as payment modes and `completed` and `pending` as initial statuses. The default payment mode is `cash`, and the default status is `completed`.
+
+```json
+{
+  "items": [{ "id": 1, "qty": 2 }],
+  "customer": "Walk-in",
+  "paymentMode": "cash",
+  "status": "completed",
+  "coupon": "WELCOME"
+}
+```
+
+Order lookup and invoice lookup return `404` for missing orders. Checkout returns `400` for missing items, unknown products, invalid coupons, or missing khata account selection. It returns `409` for stock or khata account conflicts. Cancellation returns `400` for a missing or already cancelled order.
+
+Dates are stored as `DD/MM/YYYY`. The date picker sends `YYYY-MM-DD`, which the server converts before comparison. See the [review](REVIEW.md) for the current filtering and sorting limitation.
+
+## Customers and reports
+
+| Method and path | Parameters | Success response |
+| --- | --- | --- |
+| `GET /api/customers` | | `{ customers, settlements }` with derived balances and up to 25 recent settlements |
+| `POST /api/customers/:id/settle` | Numeric `amount` greater than zero, optional `mode` and `note`. The default mode is `upi`. | `201` with `{ ok, settlement, customer }` |
+| `GET /api/reports/dashboard` | | `{ shop, summary, recentAudit }` |
+| `GET /api/reports/gst-reconciliation` | | Counts, summed absolute total differences, and per-order comparisons for active orders (including pending orders) |
+| `GET /api/admin/export` | Configured admin key. Treat the response as sensitive. | Full JSON store |
+
+Customer settlement returns `400` for an unknown customer or a nonpositive amount. Use a JSON number for direct API calls. The current browser sends a string, which is tracked in the [review](REVIEW.md). Dashboard revenue includes pending orders and excludes cancelled orders.
