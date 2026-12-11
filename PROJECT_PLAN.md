@@ -1,0 +1,146 @@
+# ShopLedger project plan
+
+Check off a submodule once its implementation and verification tasks are complete. Check off a module once all its submodules are complete.
+
+Start with transaction correctness in Modules 1–4 and add regression tests as fixes land. Before enabling live UPI, complete the payment integration, pending-order workflow, staff access controls, and storage recovery checks. Use the current workflows and documented issues as the baseline. [README](README.md) · [API reference](docs/API.md) · [Project review](docs/REVIEW.md)
+
+Define the shared design and accessibility patterns in Module 11 early. Apply them as each screen changes and complete the accessibility checks in Module 10 before release.
+
+## Checkout and transaction reliability
+
+- [ ] **Module 1. POS checkout, pricing, and GST**
+  - [ ] **Cart and checkout**
+    - [ ] Keep catalog search by name, SKU, category, and HSN and show available stock in the cart.
+    - [ ] Validate product IDs, positive whole quantities, payment mode, and customer selection on the server. Resolve prices from the catalog.
+    - [ ] Ignore stale preview responses, display request failures, and preserve the cart so the cashier can retry.
+    - [ ] Make checkout retries return the original result if the order was already saved. Verify double-clicks and a lost response after a successful save.
+  - [ ] **Pricing, coupons, and tax**
+    - [ ] Share line-level pricing, coupon eligibility and caps, GST by HSN, CGST/SGST split, and rounding across preview and checkout.
+    - [ ] Save the product description, unit price, discount, GST rate, and calculated amounts needed to reproduce each new order.
+    - [ ] Verify mixed HSN rates, capped coupons, invalid coupons, and rounding at line and order level.
+  - [ ] **Printable invoices and GST reconciliation**
+    - [ ] Use the saved pricing details for new invoices. Preserve historical orders and report legacy discrepancies with the order ID and amount difference.
+    - [ ] Compare the cart preview, saved order, printable invoice, and GST reconciliation for the same sale.
+
+- [ ] **Module 2. Order history and pending orders**
+  - [ ] **Search and date filters**
+    - [ ] Preserve order search by ID, customer, and coupon and filters by status.
+    - [ ] Sort by chronological date and make date filters inclusive. Verify historical records, month and year boundaries, and invalid ranges.
+  - [ ] **Pending order lifecycle**
+    - [ ] Define when stock is reserved, when an order expires, and which actions can complete, release, or cancel it.
+    - [ ] Convert a reservation to a sale once on completion and release it once on expiry or cancellation. Show pending order value separately from completed sales.
+    - [ ] Verify competing orders for the last units, repeated actions, and completion after a reservation expires.
+  - [ ] **Full cancellation**
+    - [ ] Record the reason, time, and responsible staff member. Restore physical stock or release reservations according to the order state.
+    - [ ] Reverse the khata debit once for a cancelled khata sale. Use the refund workflow for confirmed UPI payments.
+    - [ ] Verify older order-line IDs, repeated cancellation, and persisted stock and balance changes.
+
+- [ ] **Module 3. Product catalog and inventory**
+  - [ ] **Product management**
+    - [ ] Create, edit, and archive products while preserving historical order lines. Keep archived items visible in past orders and unavailable to new checkouts.
+    - [ ] Validate unique SKUs, product names, categories, prices, HSN codes, opening quantities, and reorder levels.
+  - [ ] **Stock at checkout**
+    - [ ] Combine repeated product lines before validating sellable stock. Allow a sale of exactly the available quantity.
+    - [ ] Apply the order and stock change together. Verify insufficient stock, repeated SKUs, concurrent checkout, and persisted quantities after restart.
+  - [ ] **Stock receiving and adjustments**
+    - [ ] Record supplier receipts, damaged goods, and physical count corrections with quantities, dates, reasons, and references.
+    - [ ] Show physical, reserved, and sellable quantities alongside stock movement history. Flag products at or below their reorder level.
+    - [ ] Verify that receipts, adjustments, cancellations, and returns reconcile to the expected stock balance.
+
+- [ ] **Module 4. Customers and khata**
+  - [ ] **Customer management**
+    - [ ] Create, edit, and archive customer accounts while preserving order and ledger history.
+    - [ ] Define how outstanding balances on archived accounts can be viewed and settled.
+  - [ ] **Debits and settlements**
+    - [ ] Post khata debits and reversals once per eligible order event.
+    - [ ] Validate settlement amounts at the API boundary, define overpayment handling, and show the updated balance after payment.
+    - [ ] Record mode, date, note, and reference for cash, UPI, and bank-transfer settlements. Verify browser-submitted amounts, repeat requests, and persisted balances.
+  - [ ] **Customer statements**
+    - [ ] Show opening balance, sales, reversals, settlements, running balance, and closing balance for the selected dates.
+    - [ ] Provide printable and downloadable statements. Verify that statements match the customer balance and ledger entries.
+
+## Payments and reconciliation
+
+- [ ] **Module 5. UPI QR payments**
+  - [ ] **Provider setup and payment requests**
+    - [ ] Select a provider that supports order-specific QR codes, payment status, and refunds. Use its sandbox to verify the flow before live activation.
+    - [ ] Configure merchant credentials and callback settings outside source control. Keep provider credentials on the server.
+    - [ ] Create a payment attempt for the server-calculated order total. Store the order ID, amount, provider payment ID, and QR expiry.
+  - [ ] **Cashier and customer flow**
+    - [ ] Display a scannable QR with the exact total, expiry, and current payment status at the POS.
+    - [ ] Show confirmation, failure, or expiry. Recover the latest status after refresh or a connection interruption.
+    - [ ] Allow retry on the same order once the prior attempt is confirmed failed or expired. Keep cash and khata checkout available.
+  - [ ] **Payment confirmation and exceptions**
+    - [ ] Verify provider notifications on the server and compare the payment ID, amount, and currency before marking the order paid.
+    - [ ] Save the UPI transaction reference and confirmation time. Complete the order and apply stock changes once when payment is confirmed.
+    - [ ] Check provider status when a notification is delayed. Flag amount mismatches, late payments, and multiple successful attempts for staff review.
+    - [ ] Verify successful payment, wrong amount, duplicate or out-of-order notifications, expiry, retry, and cashier recovery after refresh.
+
+- [ ] **Module 6. Partial returns and refunds**
+  - [ ] **Return eligibility and stock**
+    - [ ] Select quantities against original order lines and limit cumulative returns to the quantities sold.
+    - [ ] Record the reason, staff member, and whether items are resellable. Restock eligible items once and record damaged stock separately.
+  - [ ] **Refund amounts and payment methods**
+    - [ ] Calculate refunds from the original line prices, allocated discounts, and GST. Cap cumulative refunds at the original amount.
+    - [ ] Record cash refunds, apply khata credits, and link UPI refunds to the original confirmed payment.
+    - [ ] Track pending, successful, and failed UPI refunds with provider references. Verify retries and keep the return and refund history linked to the original invoice.
+
+- [ ] **Module 7. Daily cash and UPI reconciliation**
+  - [ ] **Business-day totals**
+    - [ ] Use a consistent shop timezone and date range. Show completed sales, khata receipts, and refunds by payment mode.
+    - [ ] Show pending payments and refunds separately. Count khata sales and subsequent receipts in their respective totals.
+  - [ ] **Cash closing and UPI matching**
+    - [ ] Let staff record counted cash and review differences against expected cash.
+    - [ ] Match UPI payments and refunds to provider records by transaction reference and amount. Show missing, duplicated, or mismatched entries for review.
+    - [ ] Verify a full business day with cash and UPI sales, khata receipts, returns, and transactions around midnight.
+
+## Shared use and release
+
+- [ ] **Module 8. Staff access and activity history**
+  - [ ] **Sign-in and permissions**
+    - [ ] Add staff sign-in, sign-out, and session expiry. Define cashier, manager, and administrator permissions.
+    - [ ] Enforce permissions on the server for orders, invoices, customer records, stock changes, reports, and refunds.
+    - [ ] Restrict full-store exports to administrators and replace the shared export key with authenticated access.
+  - [ ] **Safe display and audit history**
+    - [ ] Render saved and user-entered text safely in browser views and printable invoices.
+    - [ ] Record who performed stock adjustments, cancellations, refunds, settlements, and exports, with timestamps and reasons where applicable.
+    - [ ] Add an activity view filterable by date, actor, action, or record. Verify allowed and denied actions for each role.
+
+- [ ] **Module 9. SQLite, migration, and recovery**
+  - [ ] **Transactional storage**
+    - [ ] Move orders, inventory, customers, settlements, payments, refunds, and audit records to SQLite.
+    - [ ] Group related updates in transactions and enforce unique order and payment references. Verify concurrent writes and interrupted operations.
+  - [ ] **JSON import and backups**
+    - [ ] Import existing collections, relationships, historical billing details, and ID counters. Verify record counts, balances, and stock against the source before switching over.
+    - [ ] Document backup, restore, and migration rollback. Restore a test backup and verify historical invoices, balances, quantities, and the next generated IDs.
+
+- [ ] **Module 10. Regression tests and rollout**
+  - [ ] **Automated and manual verification**
+    - [ ] Replace the placeholder `npm test` script with repeatable tests for pricing, stock, orders, settlements, dates, payments, refunds, permissions, and migration.
+    - [ ] Run write-path checks on disposable data. Exercise POS checkout, invoice printing, cancellation, settlement, and reconciliation through their normal entry points.
+    - [ ] Run the Module 11 accessibility checks on updated screens and rerun keyboard and screen-reader tests for checkout, UPI payment, and khata settlement.
+  - [ ] **Setup and release checks**
+    - [ ] Update the README and API reference with setup, configuration, and workflow changes, using synthetic examples.
+    - [ ] Verify a fresh install, an upgrade using a copy of existing data, and a backup restore. Complete a sandbox UPI checkout and refund before turning on live payments.
+
+## Design and accessibility
+
+- [ ] **Module 11. App-wide design and accessibility**
+  - [ ] **Visual design and shared components**
+    - [ ] Define a modern visual system with readable typography, consistent spacing, a restrained color palette, and aligned currency and quantity columns.
+    - [ ] Build shared styles for navigation, buttons, forms, filters, tables, dialogs, and payment status labels. Apply consistent loading, empty, error, and success states.
+    - [ ] Simplify screen titles and navigation labels, make the active section easy to identify, and keep primary actions prominent.
+  - [ ] **Responsive screens and print**
+    - [ ] Redesign the POS around product search, the cart, and checkout. Use a side-by-side layout on wide screens and a single-column flow on narrow screens with the total and checkout action easy to reach.
+    - [ ] Apply the shared layouts to Order History, Customer Khata, Inventory and GST Audit, and new screens such as returns and staff management. Keep filters, table headings, and row actions usable on narrow screens.
+    - [ ] Design the UPI payment view around the QR code, payable amount, time remaining, and clear text status. Keep retry and alternative payment actions easy to find.
+    - [ ] Create a print layout for invoices and khata statements. Check page breaks, column widths, and legibility in grayscale.
+  - [ ] **Accessible interaction**
+    - [ ] Use semantic headings and landmarks, native controls, visible field labels, and clear table headers. Provide a skip link to the main content.
+    - [ ] Support keyboard operation for navigation, forms, tables, and dialogs. Keep focus visible and clear of sticky elements, and return it to the triggering control when a dialog closes.
+    - [ ] Associate errors with their fields and announce important changes, including payment confirmation, to screen readers. Pair status colors with text.
+    - [ ] Provide comfortable touch targets, support text resizing and layout reflow, and respect reduced-motion preferences.
+  - [ ] **Accessibility and usability verification**
+    - [ ] Review against WCAG 2.2 Level AA, including text and control contrast, focus visibility, target size, and reflow. [W3C WCAG 2.2](https://www.w3.org/TR/WCAG22/)
+    - [ ] Combine automated checks with manual keyboard and screen-reader walkthroughs for checkout, UPI, order history, and khata settlement.
+    - [ ] Test desktop, tablet, and mobile layouts, including browser zoom. Verify that long names, large amounts, narrow tables, and print layouts keep key information readable.
