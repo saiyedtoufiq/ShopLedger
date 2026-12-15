@@ -15,7 +15,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   fs.mkdirSync(path.dirname(dataFile));
   const initial = {
     products: [
-      { id: 1, name: 'Sample Rice', sku: 'R001', category: 'Grains', hsn: '1006', price: 1300, stock: 3, reserved: 2 },
+      { id: 1, name: 'Sample Rice', description: 'Sample Rice 5 kg bag', sku: 'R001', category: 'Grains', hsn: '1006', price: 1300, stock: 3, reserved: 2 },
       { id: 2, name: 'Sample Tea', sku: 'T002', category: 'Drinks', hsn: '0902', price: 700, stock: 1 }
     ],
     customers: [{ id: 1, name: 'Sample Account', creditLimit: 5000 }],
@@ -84,6 +84,19 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   const preview = await post('/api/pricing/preview', sale).then(response => response.json());
   assert.equal(preview.totals.discount, 150);
   assert.deepEqual(preview.totals.lines.map(line => line.gstPercent), [5, 18]);
+  for (const invalidSale of [{ ...sale, coupon: 'UNKNOWN' }, { ...sale, coupon: 'DIWALI20' },
+    { ...sale, coupon: 'WHOLESALE15', items: [{ id: 2, qty: 1 }] }, { ...sale, coupon: ['SAVE10'] }]) {
+    const invalidPreview = await post('/api/pricing/preview', invalidSale);
+    assert.equal(invalidPreview.status, 200);
+    const invalid = await invalidPreview.json();
+    assert.equal(invalid.couponStatus.valid, false);
+    assert.deepEqual(invalid.totals, (await post('/api/pricing/preview', { ...invalidSale, coupon: '' })
+      .then(response => response.json())).totals);
+    const rejected = await post('/api/orders', invalidSale);
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).error, invalid.couponStatus.error);
+  }
+  assert.deepEqual(readStore(), initial);
 
   const responses = await Promise.allSettled([post('/api/orders', sale, key), post('/api/orders', sale, key)]);
   assert.equal(responses.filter(response => response.status === 'rejected').length, 1);
@@ -93,7 +106,11 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   assert.equal(order.id, 1001);
   assert.equal(order.customer, 'Sample Account');
   assert.equal(order.items[0].price, 1300);
-  for (const field of ['subtotal', 'discount', 'tax', 'total']) assert.equal(order[field], preview.totals[field]);
+  assert.equal(order.items[0].description, 'Sample Rice 5 kg bag');
+  assert.deepEqual(order.items, preview.totals.lines);
+  for (const field of ['subtotal', 'discount', 'taxable', 'tax', 'cgst', 'sgst', 'total']) {
+    assert.equal(order[field], preview.totals[field]);
+  }
 
   await close();
   await listen();
@@ -111,12 +128,31 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   assert.equal(persisted.nextOrderId, 1002);
   assert.equal(persisted.auditLog.length, 1);
 
-  const invoice = await request('/orders/1001/invoice').then(response => response.text());
-  assert.ok(invoice.includes('₹' + order.total.toFixed(2)));
+  const invoiceUrl = '/orders/1001/invoice';
+  const invoice = await request(invoiceUrl).then(response => response.text());
+  for (const [label, key] of [['Taxable Subtotal', 'taxable'], ['CGST', 'cgst'], ['SGST', 'sgst'],
+    ['Total GST', 'tax'], ['Invoice Total', 'total']]) {
+    assert.ok(invoice.includes(label + '</td><td class="r">₹' + preview.totals[key].toFixed(2)));
+  }
+  assert.match(invoice, /Sample Rice 5 kg bag/);
   assert.ok(!invoice.includes('Accountant Reconciliation Notice'));
+
+  // Catalog and pricing-rule updates must leave already-issued invoices reproducible.
+  persisted.products[0].name = 'Renamed rice';
+  persisted.products[0].price = 5000;
+  fs.writeFileSync(dataFile, JSON.stringify(persisted));
+  const config = require(path.join(fixture, 'config.js'));
+  config.tax.hsnSlabs['1006'] = 18;
+  config.coupons.SAVE10.active = false;
+  assert.equal(await request(invoiceUrl).then(response => response.text()), invoice);
+
   const recon = await request('/api/reports/gst-reconciliation').then(response => response.json());
-  assert.equal(recon.rows[0].matched, true);
-  assert.equal(recon.rows[0].invoiceTotal, order.total);
+  const row = recon.rows[0];
+  assert.equal(row.orderId, order.id);
+  assert.equal(row.matched, true);
+  for (const field of ['Subtotal', 'Discount', 'Taxable', 'Tax', 'Cgst', 'Sgst', 'Total']) {
+    assert.equal(row['invoice' + field], preview.totals[field.toLowerCase()]);
+  }
 
   const cancelled = await post('/api/orders/1001/cancel', {});
   assert.equal(cancelled.status, 200);

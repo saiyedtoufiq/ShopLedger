@@ -196,6 +196,8 @@ function updateCartPreview() {
   document.getElementById('preview-subtotal').textContent = items.length ? '—' : '₹0.00';
   document.getElementById('preview-discount').textContent = items.length ? '—' : '-₹0.00';
   document.getElementById('preview-tax').textContent = items.length ? '—' : '₹0.00';
+  document.getElementById('preview-cgst').textContent = items.length ? '—' : '₹0.00';
+  document.getElementById('preview-sgst').textContent = items.length ? '—' : '₹0.00';
   document.getElementById('preview-total').textContent = items.length ? '—' : '₹0.00';
 
   if (!items.length) {
@@ -204,17 +206,8 @@ function updateCartPreview() {
     return;
   }
 
-  var miniHtml = '';
-  for (var j = 0; j < items.length; j++) {
-    var it = items[j];
-    miniHtml += '<div class="cart-mini-item">' +
-      '<div><span>' + it.name + ' &times; ' + it.qty + '</span>' +
-      '<div class="prod-cat">' + it.sellable + ' available</div></div>' +
-      '<strong>' + fmtMoney(it.price * it.qty) + '</strong>' +
-      '</div>';
-  }
   listEl.className = '';
-  listEl.innerHTML = miniHtml;
+  renderCartItems(listEl, items);
 
   post('/api/pricing/preview', { items: lines, coupon: couponCode }, function (status, res) {
     if (version !== previewVersion) return;
@@ -225,9 +218,12 @@ function updateCartPreview() {
       return;
     }
     var t = res.totals;
+    renderCartItems(listEl, items, t.lines);
     document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
     document.getElementById('preview-discount').textContent = '-' + fmtMoney(t.discount);
     document.getElementById('preview-tax').textContent = fmtMoney(t.tax);
+    document.getElementById('preview-cgst').textContent = fmtMoney(t.cgst);
+    document.getElementById('preview-sgst').textContent = fmtMoney(t.sgst);
     document.getElementById('preview-total').textContent = fmtMoney(t.total);
 
     if (couponCode && res.couponStatus) {
@@ -242,6 +238,16 @@ function updateCartPreview() {
       feedbackEl.textContent = '';
     }
   });
+}
+
+function renderCartItems(listEl, items, lines) {
+  listEl.innerHTML = items.map(function (item, index) {
+    var gross = lines ? fmtMoney(lines[index].gross) : '—';
+    return '<div class="cart-mini-item">' +
+      '<div><span>' + item.name + ' &times; ' + item.qty + '</span>' +
+      '<div class="prod-cat">' + item.sellable + ' available</div></div>' +
+      '<strong>' + gross + '</strong></div>';
+  }).join('');
 }
 
 function loadProducts() {
@@ -436,6 +442,13 @@ function loadGstReconciliation() {
         : '<span class="status-pill cancelled">Mismatch</span>';
 
       var deltaStr = (r.delta > 0 ? '+' : '') + fmtMoney(r.delta);
+      var otherDeltas = { Subtotal: r.subtotalDelta, Discount: r.discountDelta, GST: r.taxDelta };
+      var deltaDetails = Object.keys(otherDeltas).filter(function (label) {
+        return otherDeltas[label];
+      }).map(function (label) {
+        var amount = otherDeltas[label];
+        return '<div class="prod-cat">' + label + ' ' + (amount > 0 ? '+' : '') + fmtMoney(amount) + '</div>';
+      }).join('');
       var deltaStyle = r.matched ? 'color:#15803d' : 'color:#b91c1c;font-weight:700';
 
       html += '<tr>' +
@@ -450,7 +463,7 @@ function loadGstReconciliation() {
         '<td class="r">-' + fmtMoney(r.invoiceDiscount) + '</td>' +
         '<td class="r">' + fmtMoney(r.invoiceTax) + '</td>' +
         '<td class="r"><strong>' + fmtMoney(r.invoiceTotal) + '</strong></td>' +
-        '<td class="r" style="' + deltaStyle + '">' + deltaStr + '</td>' +
+        '<td class="r" style="' + deltaStyle + '">' + deltaStr + deltaDetails + '</td>' +
         '<td>' + badge + '</td>' +
         '</tr>';
     }

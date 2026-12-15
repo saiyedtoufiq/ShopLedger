@@ -3,7 +3,6 @@ var crypto = require('crypto');
 var store = require('../lib/store');
 var inventory = require('../lib/inventory');
 var pricing = require('../lib/pricing');
-var coupons = require('../lib/coupons');
 var orders = require('../lib/orders');
 var ledger = require('../lib/ledger');
 
@@ -83,16 +82,12 @@ router.post('/orders', function (req, res) {
     return res.status(409).json({ error: stock.msg });
   }
 
-  var sub = pricing.subtotal(items);
-  var rawCoupon = coupons.normalizeCode(body.coupon);
-  if (rawCoupon) {
-    var checkCoupon = coupons.validate(rawCoupon, sub);
-    if (!checkCoupon.valid) {
-      return res.status(400).json({ error: checkCoupon.error });
-    }
+  var priced = pricing.priceCart(items, body.coupon);
+  if (!priced.couponStatus.valid) {
+    return res.status(400).json({ error: priced.couponStatus.error });
   }
 
-  var totals = pricing.computeTotals(items, rawCoupon);
+  var totals = priced.totals;
   if (paymentMode === 'khata') {
     var khataRes = ledger.chargeOrderToKhata(db, customerId, totals.total);
     if (!khataRes.ok) {
@@ -107,12 +102,8 @@ router.post('/orders', function (req, res) {
     customerId: customerId,
     paymentMode: paymentMode,
     status: status,
-    items: items,
-    coupon: rawCoupon,
-    subtotal: totals.subtotal,
-    discount: totals.discount,
-    tax: totals.tax,
-    total: totals.total
+    coupon: priced.couponStatus.code,
+    pricing: totals
   });
 
   if (key !== undefined) {

@@ -60,10 +60,15 @@ test('POS ignores stale previews and retries the same bill after a lost response
   context.window.stepQty(1, 1);
   const stalePreview = requests.at(-1);
   context.window.stepQty(1, 1);
-  requests.at(-1).respond(200, { totals: { total: 21 } });
+  requests.at(-1).respond(200, {
+    totals: { total: 21, tax: 1.01, cgst: 0.51, sgst: 0.50, lines: [{ gross: 19.99 }] }
+  });
   stalePreview.respond(200, { totals: { total: 10.5 } });
   assert.equal(element('preview-total').textContent, '₹21.00');
+  assert.equal(element('preview-cgst').textContent, '₹0.51');
+  assert.equal(element('preview-sgst').textContent, '₹0.50');
   assert.match(element('cart-items-list').innerHTML, /6 available/);
+  assert.match(element('cart-items-list').innerHTML, /₹19\.99/);
 
   element('coupon').oninput();
   const failedPreview = requests.at(-1);
