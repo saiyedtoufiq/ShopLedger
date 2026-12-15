@@ -626,6 +626,10 @@ body {
   color: #ffffff;
 }
 
+.btn[hidden] {
+  display: none;
+}
+
 .btn-primary:hover {
   background: #1d4ed8;
 }

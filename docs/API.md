@@ -6,11 +6,11 @@ The API is served by the same Express app as the browser UI. Send JSON request b
 
 | Method and path | Parameters | Success response |
 | --- | --- | --- |
-| `GET /api/products` | Optional `category` (or `all`) and `search` (name, SKU, or HSN) | Array of products with GST percentage and physical, reserved, and sellable stock |
+| `GET /api/products` | Optional `category` (or `all`) and `search` (name, SKU, category, or HSN) | Array of products with GST percentage and physical, reserved, and sellable stock |
 | `GET /api/coupons` | | Array of active coupon definitions |
 | `POST /api/pricing/preview` | `items` array of `{ "id": 1, "qty": 2 }` objects and optional `coupon` | `{ totals, couponStatus }`, including per-line figures and the CGST/SGST split |
 
-The preview skips unknown items and quantities that fail its positive-quantity check. An invalid coupon appears in `couponStatus`, and the returned totals exclude its discount. Checkout validates stock and rejects invalid coupons.
+The preview returns `400` for unknown products or invalid quantities. An invalid coupon appears in `couponStatus`, and the returned totals exclude its discount. Checkout validates stock and rejects invalid coupons.
 
 ## Orders and invoices
 
@@ -22,7 +22,9 @@ The preview skips unknown items and quantities that fail its positive-quantity c
 | `POST /api/orders/:id/cancel` | Optional JSON `reason` | Updated order |
 | `GET /orders/:id/invoice` | Order ID | Printable HTML |
 
-`POST /api/orders` requires a nonempty `items` array. Use a positive integer quantity per product, and supply a registered `customerId` for khata billing. The UI offers `cash`, `upi`, and `khata` as payment modes and `completed` and `pending` as initial statuses. The default payment mode is `cash`, and the default status is `completed`.
+`POST /api/orders` requires a nonempty `items` array. Use a catalog product ID and a positive whole quantity per line. Any supplied `customerId` must identify a registered customer, and khata billing requires one. Payment modes are `cash`, `upi`, and `khata`. Initial statuses are `completed` and `pending`. The default payment mode is `cash`, and the default status is `completed`.
+
+Send a unique `Idempotency-Key` header for each new sale and resend the same key and JSON body if the result is uncertain. Keys accept 1–128 letters, digits, underscores, or hyphens. A retry after a successful save returns the original `201` response. Reusing a saved key with a different body returns `409`. Requests without a key create an order on each successful submission.
 
 ```json
 {
@@ -34,7 +36,7 @@ The preview skips unknown items and quantities that fail its positive-quantity c
 }
 ```
 
-Order lookup and invoice lookup return `404` for missing orders. Checkout returns `400` for missing items, unknown products, invalid coupons, or missing khata account selection. It returns `409` for stock or khata account conflicts. Cancellation returns `400` for a missing or already cancelled order.
+Order lookup and invoice lookup return `404` for missing orders. Checkout returns `400` for invalid input and `409` for stock, credit limit, or idempotency conflicts. Cancellation returns `400` for a missing or already cancelled order.
 
 Dates are stored as `DD/MM/YYYY`. The date picker sends `YYYY-MM-DD`, which the server converts before comparison. See the [review](REVIEW.md) for the current filtering and sorting limitation.
 

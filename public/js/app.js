@@ -2,6 +2,9 @@ var allProducts = [];
 var cartQuantities = {}; // productId -> qty
 var activeCategory = 'all';
 var customersList = [];
+var previewVersion = 0;
+var pendingCheckout = null;
+var checkoutInFlight = false;
 
 function get(url, cb) {
   var x = new XMLHttpRequest();
@@ -16,18 +19,23 @@ function get(url, cb) {
   x.send();
 }
 
-function post(url, data, cb) {
+function post(url, data, cb, checkoutKey) {
   var x = new XMLHttpRequest();
   x.open('POST', url);
   x.setRequestHeader('Content-Type', 'application/json');
+  if (checkoutKey) x.setRequestHeader('Idempotency-Key', checkoutKey);
+  x.timeout = 15000;
   x.onload = function () {
-    var parsed = {};
+    var parsed;
     try {
       parsed = JSON.parse(x.responseText);
     } catch (e) {
-      parsed = { error: x.responseText || 'Request failed' };
+      return cb(0, { error: 'The server returned an unreadable response.' });
     }
     cb(x.status, parsed);
+  };
+  x.onerror = x.ontimeout = x.onabort = function () {
+    cb(0, { error: 'No response received. Check the connection and try again.' });
   };
   x.send(JSON.stringify(data));
 }
@@ -87,6 +95,7 @@ function renderCatalogTable() {
     if (search) {
       var match = p.name.toLowerCase().indexOf(search) !== -1 ||
         p.sku.toLowerCase().indexOf(search) !== -1 ||
+        p.category.toLowerCase().indexOf(search) !== -1 ||
         String(p.hsn).indexOf(search) !== -1;
       if (!match) continue;
     }
@@ -103,6 +112,7 @@ function renderCatalogTable() {
 
     var reservedNote = p.reserved ? '<div class="prod-cat">Physical: ' + p.stock + ' · Reserved: ' + p.reserved + '</div>' : '';
     var curQty = cartQuantities[p.id] || 0;
+    var disabled = pendingCheckout ? ' disabled' : '';
 
     html += '<tr>' +
       '<td><div><span class="sku-code">' + p.sku + '</span><span class="prod-name">' + p.name + '</span></div>' +
@@ -112,9 +122,9 @@ function renderCatalogTable() {
       '<td class="r">' + stockBadge + reservedNote + '</td>' +
       '<td class="c">' +
       '<div class="qty-stepper">' +
-      '<button type="button" class="qty-btn" onclick="stepQty(' + p.id + ', -1)">-</button>' +
-      '<input type="number" min="0" value="' + curQty + '" id="qty-' + p.id + '" onchange="onQtyInput(' + p.id + ', this.value)">' +
-      '<button type="button" class="qty-btn" onclick="stepQty(' + p.id + ', 1)">+</button>' +
+      '<button type="button" class="qty-btn"' + disabled + ' onclick="stepQty(' + p.id + ', -1)">-</button>' +
+      '<input type="number" min="0" value="' + curQty + '" id="qty-' + p.id + '"' + disabled + ' onchange="onQtyInput(' + p.id + ', this.value)">' +
+      '<button type="button" class="qty-btn"' + disabled + ' onclick="stepQty(' + p.id + ', 1)">+</button>' +
       '</div>' +
       '</td>' +
       '</tr>';
@@ -128,6 +138,7 @@ function renderCatalogTable() {
 }
 
 window.stepQty = function (productId, delta) {
+  if (pendingCheckout) return;
   var current = parseInt(cartQuantities[productId] || 0, 10);
   var next = Math.max(0, current + delta);
   cartQuantities[productId] = next;
@@ -137,9 +148,11 @@ window.stepQty = function (productId, delta) {
 };
 
 window.onQtyInput = function (productId, rawVal) {
+  if (pendingCheckout) return;
   var val = parseInt(rawVal, 10);
   if (isNaN(val) || val < 0) val = 0;
   cartQuantities[productId] = val;
+  document.getElementById('qty-' + productId).value = val;
   updateCartPreview();
 };
 
@@ -153,6 +166,7 @@ function getSelectedCartItems() {
         id: p.id,
         name: p.name,
         price: p.price,
+        sellable: p.sellable != null ? p.sellable : p.stock,
         qty: q
       });
     }
@@ -161,11 +175,17 @@ function getSelectedCartItems() {
 }
 
 function updateCartPreview() {
+  var version = ++previewVersion;
   var items = getSelectedCartItems();
+  var lines = items.map(function (item) { return { id: item.id, qty: item.qty }; });
   var countEl = document.getElementById('cart-count');
   var listEl = document.getElementById('cart-items-list');
   var feedbackEl = document.getElementById('coupon-feedback');
   var couponCode = document.getElementById('coupon').value;
+  var retryButton = document.getElementById('retry-preview');
+  retryButton.hidden = true;
+  feedbackEl.className = 'field-hint';
+  feedbackEl.textContent = '';
 
   var totalUnits = 0;
   for (var i = 0; i < items.length; i++) {
@@ -173,14 +193,14 @@ function updateCartPreview() {
   }
   countEl.textContent = items.length + ' SKUs, ' + totalUnits + ' units';
 
+  document.getElementById('preview-subtotal').textContent = items.length ? '—' : '₹0.00';
+  document.getElementById('preview-discount').textContent = items.length ? '—' : '-₹0.00';
+  document.getElementById('preview-tax').textContent = items.length ? '—' : '₹0.00';
+  document.getElementById('preview-total').textContent = items.length ? '—' : '₹0.00';
+
   if (!items.length) {
     listEl.className = 'cart-items-empty';
     listEl.innerHTML = 'No items selected yet. Adjust quantities in the catalog table.';
-    document.getElementById('preview-subtotal').textContent = '₹0.00';
-    document.getElementById('preview-discount').textContent = '-₹0.00';
-    document.getElementById('preview-tax').textContent = '₹0.00';
-    document.getElementById('preview-total').textContent = '₹0.00';
-    feedbackEl.textContent = '';
     return;
   }
 
@@ -188,15 +208,22 @@ function updateCartPreview() {
   for (var j = 0; j < items.length; j++) {
     var it = items[j];
     miniHtml += '<div class="cart-mini-item">' +
-      '<span>' + it.name + ' &times; ' + it.qty + '</span>' +
+      '<div><span>' + it.name + ' &times; ' + it.qty + '</span>' +
+      '<div class="prod-cat">' + it.sellable + ' available</div></div>' +
       '<strong>' + fmtMoney(it.price * it.qty) + '</strong>' +
       '</div>';
   }
   listEl.className = '';
   listEl.innerHTML = miniHtml;
 
-  post('/api/pricing/preview', { items: items, coupon: couponCode }, function (status, res) {
-    if (!res || !res.totals) return;
+  post('/api/pricing/preview', { items: lines, coupon: couponCode }, function (status, res) {
+    if (version !== previewVersion) return;
+    if (status !== 200 || !res || !res.totals) {
+      feedbackEl.className = 'field-hint err';
+      feedbackEl.textContent = (res && res.error) || 'Could not load the cart preview.';
+      retryButton.hidden = false;
+      return;
+    }
     var t = res.totals;
     document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
     document.getElementById('preview-discount').textContent = '-' + fmtMoney(t.discount);
@@ -223,6 +250,7 @@ function loadProducts() {
     allProducts = data;
     renderCatalogTable();
     renderInventoryAuditTable();
+    if (getSelectedCartItems().length) updateCartPreview();
   });
 }
 
@@ -243,7 +271,11 @@ function loadCustomersDropdown() {
       settleOpts += '<option value="' + c.id + '">' + c.name + ' (Due: ' + fmtMoney(c.balance) + ')</option>';
     }
 
+    var selectedCustomer = getSelectedCartItems().length ? posSelect.value : '';
     posSelect.innerHTML = posOpts;
+    posSelect.value = selectedCustomer;
+    if (!posSelect.value) posSelect.value = '';
+    posSelect.onchange();
     settleSelect.innerHTML = settleOpts;
 
     renderKhataTable(data.customers, data.settlements || []);
@@ -467,6 +499,7 @@ for (var cIdx = 0; cIdx < catButtons.length; cIdx++) {
 var promoChips = document.querySelectorAll('#promo-chips .promo-chip');
 for (var pIdx = 0; pIdx < promoChips.length; pIdx++) {
   promoChips[pIdx].onclick = function () {
+    if (pendingCheckout) return;
     document.getElementById('coupon').value = this.getAttribute('data-code');
     updateCartPreview();
   };
@@ -475,6 +508,8 @@ for (var pIdx = 0; pIdx < promoChips.length; pIdx++) {
 document.getElementById('coupon').oninput = function () {
   updateCartPreview();
 };
+
+document.getElementById('retry-preview').onclick = updateCartPreview;
 
 document.getElementById('customer-select').onchange = function () {
   var val = this.value;
@@ -487,6 +522,7 @@ document.getElementById('customer-select').onchange = function () {
 };
 
 document.getElementById('clear-cart').onclick = function () {
+  if (pendingCheckout) return;
   cartQuantities = {};
   document.getElementById('coupon').value = '';
   document.getElementById('customer').value = '';
@@ -498,27 +534,54 @@ document.getElementById('clear-cart').onclick = function () {
   updateCartPreview();
 };
 
+function renderCheckoutControls() {
+  var locked = Boolean(pendingCheckout);
+  ['clear-cart', 'customer-select', 'customer', 'payment-mode', 'order-status', 'coupon'].forEach(function (id) {
+    document.getElementById(id).disabled = locked;
+  });
+  var button = document.getElementById('place');
+  button.disabled = checkoutInFlight;
+  button.textContent = checkoutInFlight ? 'Saving Order…' :
+    (locked ? 'Retry Checkout' : 'Place Order & Commit Stock');
+  renderCatalogTable();
+}
+
 document.getElementById('place').onclick = function () {
-  var items = getSelectedCartItems();
+  if (checkoutInFlight) return;
   var msg = document.getElementById('msg');
-  if (!items.length) {
-    msg.className = 'err';
-    msg.innerHTML = 'Pick at least one item from the catalog';
-    return;
+  if (!pendingCheckout) {
+    var items = getSelectedCartItems().map(function (item) { return { id: item.id, qty: item.qty }; });
+    if (!items.length) {
+      msg.className = 'err';
+      msg.textContent = 'Pick at least one item from the catalog';
+      return;
+    }
+
+    var key = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), function (byte) {
+      return byte.toString(16).padStart(2, '0');
+    }).join('');
+    var selectedCustId = document.getElementById('customer-select').value;
+    pendingCheckout = {
+      key: key,
+      payload: {
+        items: items,
+        customerId: selectedCustId ? Number(selectedCustId) : null,
+        customer: document.getElementById('customer').value,
+        paymentMode: document.getElementById('payment-mode').value,
+        status: document.getElementById('order-status').value,
+        coupon: document.getElementById('coupon').value
+      }
+    };
   }
 
-  var selectedCustId = document.getElementById('customer-select').value;
-  var payload = {
-    items: items,
-    customerId: selectedCustId ? Number(selectedCustId) : null,
-    customer: document.getElementById('customer').value,
-    paymentMode: document.getElementById('payment-mode').value,
-    status: document.getElementById('order-status').value,
-    coupon: document.getElementById('coupon').value
-  };
-
-  post('/api/orders', payload, function (status, res) {
-    if (status === 201) {
+  checkoutInFlight = true;
+  msg.className = '';
+  msg.textContent = '';
+  renderCheckoutControls();
+  post('/api/orders', pendingCheckout.payload, function (status, res) {
+    checkoutInFlight = false;
+    if (status === 201 && res && Number.isSafeInteger(res.id) && Number.isFinite(res.total)) {
+      pendingCheckout = null;
       cartQuantities = {};
       msg.className = 'ok';
       msg.innerHTML = '<strong>Order #' + res.id + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
@@ -527,11 +590,17 @@ document.getElementById('place').onclick = function () {
       updateCartPreview();
       loadDashboardSummary();
       loadCustomersDropdown();
+    } else if ((status === 400 || status === 409) && res && res.error) {
+      pendingCheckout = null;
+      msg.className = 'err';
+      msg.textContent = res.error;
+      if (status === 409) loadProducts();
     } else {
       msg.className = 'err';
-      msg.innerHTML = (res && res.error) ? res.error : 'Order failed';
+      msg.textContent = 'Could not confirm whether the order was saved. Use Retry Checkout to check the same order.';
     }
-  });
+    renderCheckoutControls();
+  }, pendingCheckout.key);
 };
 
 document.getElementById('btn-filter-orders').onclick = function () {

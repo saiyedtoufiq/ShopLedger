@@ -80,7 +80,7 @@
               <p class="panel-desc">Select quantities to add items to the current bill. GST is calculated per HSN slab.</p>
             </div>
             <div class="search-box">
-              <input type="text" id="pos-search" placeholder="Search item, SKU, or HSN...">
+              <input type="text" id="pos-search" placeholder="Search item, SKU, category, or HSN...">
             </div>
           </div>
 
@@ -160,7 +160,8 @@
                 <span class="promo-chip" data-code="WELCOME" title="5% off welcome promo">WELCOME</span>
                 <span class="promo-chip" data-code="WHOLESALE15" title="15% off above ₹2000 (max ₹400)">WHOLESALE15</span>
               </div>
-              <div id="coupon-feedback" class="field-hint"></div>
+              <div id="coupon-feedback" class="field-hint" role="status"></div>
+              <button type="button" id="retry-preview" class="btn btn-ghost btn-sm" hidden>Retry Preview</button>
             </div>
 
             <div class="cart-preview-box">
@@ -191,7 +192,7 @@
               Place Order &amp; Commit Stock
             </button>
 
-            <div id="msg"></div>
+            <div id="msg" role="status"></div>
           </div>
         </aside>
       </div>

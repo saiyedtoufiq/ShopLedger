@@ -38,7 +38,8 @@ router.get('/products', function (req, res) {
     list = list.filter(function (p) {
       return p.name.toLowerCase().indexOf(search) !== -1 ||
         p.sku.toLowerCase().indexOf(search) !== -1 ||
-        p.hsn.indexOf(search) !== -1;
+        p.category.toLowerCase().indexOf(search) !== -1 ||
+        String(p.hsn).indexOf(search) !== -1;
     });
   }
 

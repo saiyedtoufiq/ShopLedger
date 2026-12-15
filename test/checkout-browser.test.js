@@ -1,0 +1,117 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+
+test('POS ignores stale previews and retries the same bill after a lost response', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const elements = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, { value: '', style: {} }]));
+  const catalog = {};
+  const requests = [];
+  const element = id => elements.get(id);
+
+  class Request {
+    headers = {};
+
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+
+    setRequestHeader(name, value) {
+      this.headers[name] = value;
+    }
+
+    send(body) {
+      this.body = body;
+      requests.push(this);
+    }
+
+    respond(status, body) {
+      this.status = status;
+      this.responseText = JSON.stringify(body);
+      this.onload();
+    }
+  }
+
+  const context = {
+    window: { crypto: webcrypto },
+    document: {
+      getElementById: element,
+      querySelector: selector => selector === '#products tbody' ? catalog : {},
+      querySelectorAll: () => []
+    },
+    XMLHttpRequest: Request
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8'), context);
+  element('payment-mode').value = 'cash';
+  element('order-status').value = 'completed';
+  requests.find(request => request.url === '/api/products').respond(200, [
+    { id: 1, sku: 'R001', name: 'Sample Rice', category: 'Grains', hsn: '1006', price: 10, stock: 8, reserved: 2, sellable: 6 }
+  ]);
+  for (const search of ['rice', 'R001', 'grains', '1006']) {
+    element('pos-search').value = search;
+    element('pos-search').oninput();
+    assert.match(catalog.innerHTML, /Sample Rice/);
+  }
+
+  context.window.stepQty(1, 1);
+  const stalePreview = requests.at(-1);
+  context.window.stepQty(1, 1);
+  requests.at(-1).respond(200, { totals: { total: 21 } });
+  stalePreview.respond(200, { totals: { total: 10.5 } });
+  assert.equal(element('preview-total').textContent, '₹21.00');
+  assert.match(element('cart-items-list').innerHTML, /6 available/);
+
+  element('coupon').oninput();
+  const failedPreview = requests.at(-1);
+  failedPreview.ontimeout();
+  assert.match(element('coupon-feedback').textContent, /No response/);
+  assert.equal(element('retry-preview').hidden, false);
+  assert.match(element('cart-items-list').innerHTML, /Sample Rice &times; 2/);
+  element('retry-preview').onclick();
+  requests.at(-1).respond(200, { totals: { total: 21 } });
+  assert.equal(element('retry-preview').hidden, true);
+
+  const place = element('place');
+  place.onclick();
+  const firstSubmit = requests.at(-1);
+  assert.equal(place.disabled, true);
+  place.onclick();
+  assert.equal(requests.filter(request => request.url === '/api/orders').length, 1);
+  firstSubmit.onerror();
+  assert.match(element('msg').textContent, /Could not confirm/);
+  assert.equal(place.textContent, 'Retry Checkout');
+  assert.equal(place.disabled, false);
+  assert.equal(element('coupon').disabled, true);
+  context.window.stepQty(1, 1);
+  assert.match(element('cart-items-list').innerHTML, /Sample Rice &times; 2/);
+
+  place.onclick();
+  const retry = requests.at(-1);
+  assert.match(retry.headers['Idempotency-Key'], /^[a-f0-9]{32}$/);
+  assert.equal(retry.headers['Idempotency-Key'], firstSubmit.headers['Idempotency-Key']);
+  assert.equal(retry.body, firstSubmit.body);
+  retry.respond(201, { id: 1001, total: 21 });
+  assert.match(element('msg').innerHTML, /Order #1001 placed/);
+  assert.match(element('cart-items-list').innerHTML, /No items selected/);
+  assert.equal(element('coupon').disabled, false);
+
+  context.window.stepQty(1, 1);
+  const previewBeforeClear = requests.at(-1);
+  element('clear-cart').onclick();
+  previewBeforeClear.respond(200, { totals: { total: 10.5 } });
+  assert.equal(element('preview-total').textContent, '₹0.00');
+
+  context.window.stepQty(1, 1);
+  place.onclick();
+  const rejected = requests.at(-1);
+  rejected.respond(400, { error: 'Select a registered customer account' });
+  assert.equal(element('msg').textContent, 'Select a registered customer account');
+  assert.match(element('cart-items-list').innerHTML, /Sample Rice &times; 1/);
+  assert.equal(element('customer-select').disabled, false);
+  place.onclick();
+  assert.notEqual(requests.at(-1).headers['Idempotency-Key'], rejected.headers['Idempotency-Key']);
+});

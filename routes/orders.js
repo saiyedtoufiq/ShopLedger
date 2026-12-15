@@ -1,4 +1,5 @@
 var express = require('express');
+var crypto = require('crypto');
 var store = require('../lib/store');
 var inventory = require('../lib/inventory');
 var pricing = require('../lib/pricing');
@@ -29,30 +30,53 @@ router.get('/orders/:id', function (req, res) {
 router.post('/orders', function (req, res) {
   var db = store.read();
   var body = req.body || {};
-  var items = [];
+  var key = req.get('Idempotency-Key');
+  var fingerprint;
 
-  if (!body.items || !body.items.length) {
+  if (key !== undefined) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(key)) {
+      return res.status(400).json({ error: 'Invalid Idempotency-Key' });
+    }
+    key = 'checkout:' + key;
+    fingerprint = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    var previous = Object.hasOwn(db.checkoutRequests, key) && db.checkoutRequests[key];
+    if (previous) {
+      if (previous.fingerprint !== fingerprint) {
+        return res.status(409).json({ error: 'This checkout key was already used for a different request' });
+      }
+      return res.status(201).json(previous.order);
+    }
+  }
+
+  var result = pricing.resolveItems(db.products, body.items === undefined ? [] : body.items);
+  if (result.error) return res.status(400).json({ error: result.error });
+  var items = result.items;
+  if (!items.length) {
     return res.status(400).json({ error: 'Pick at least one item to place an order' });
   }
 
-  for (var i = 0; i < body.items.length; i++) {
-    var p = inventory.find(db.products, body.items[i].id);
-    if (!p) {
-      return res.status(400).json({ error: 'Unknown product ID ' + body.items[i].id });
-    }
-    var q = parseInt(body.items[i].qty, 10);
-    if (!q || q < 1) q = 1;
-
-    // Note: hsn is stored on line items; tax slab is resolved via lib/tax.js
-    items.push({
-      id: p.id,
-      sku: p.sku,
-      name: p.name,
-      hsn: p.hsn,
-      price: p.price,
-      qty: q
-    });
+  var paymentMode = body.paymentMode === undefined ? 'cash' : body.paymentMode;
+  if (typeof paymentMode === 'string') paymentMode = paymentMode.toLowerCase();
+  if (['cash', 'upi', 'khata'].indexOf(paymentMode) === -1) {
+    return res.status(400).json({ error: 'Select a valid payment mode (cash, UPI, or Khata)' });
   }
+  var status = body.status === undefined ? 'completed' : body.status;
+  if (status !== 'completed' && status !== 'pending') {
+    return res.status(400).json({ error: 'Select a valid fulfillment status' });
+  }
+
+  var customerId = null;
+  var customerName = typeof body.customer === 'string' ? body.customer.trim() : '';
+  if (body.customerId != null && body.customerId !== '') {
+    customerId = pricing.positiveInteger(body.customerId);
+    var customer = customerId && ledger.findCustomer(db, customerId);
+    if (!customer) return res.status(400).json({ error: 'Select a registered customer account' });
+    customerName = customer.name;
+  }
+  if (paymentMode === 'khata' && !customerId) {
+    return res.status(400).json({ error: 'Select a registered Khata customer account for credit billing' });
+  }
+  customerName = customerName || 'Walk-in';
 
   var stock = inventory.check(db.products, items);
   if (!stock.ok) {
@@ -69,21 +93,7 @@ router.post('/orders', function (req, res) {
   }
 
   var totals = pricing.computeTotals(items, rawCoupon);
-  var paymentMode = (body.paymentMode || 'cash').toLowerCase();
-  var customerName = (body.customer || '').trim() || 'Walk-in';
-  var customerId = body.customerId ? Number(body.customerId) : null;
-
-  if (customerId) {
-    var custObj = ledger.findCustomer(db, customerId);
-    if (custObj) {
-      customerName = custObj.name;
-    }
-  }
-
   if (paymentMode === 'khata') {
-    if (!customerId) {
-      return res.status(400).json({ error: 'Select a registered Khata customer account for credit billing' });
-    }
     var khataRes = ledger.chargeOrderToKhata(db, customerId, totals.total);
     if (!khataRes.ok) {
       return res.status(409).json({ error: khataRes.error });
@@ -96,7 +106,7 @@ router.post('/orders', function (req, res) {
     customer: customerName,
     customerId: customerId,
     paymentMode: paymentMode,
-    status: body.status || 'completed',
+    status: status,
     items: items,
     coupon: rawCoupon,
     subtotal: totals.subtotal,
@@ -105,6 +115,9 @@ router.post('/orders', function (req, res) {
     total: totals.total
   });
 
+  if (key !== undefined) {
+    db.checkoutRequests[key] = { fingerprint: fingerprint, order: order };
+  }
   store.appendAudit(db, 'ORDER_CREATED', 'Order #' + order.id + ' (' + customerName + ') ₹' + order.total.toFixed(2));
   store.write(db);
 

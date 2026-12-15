@@ -17,7 +17,6 @@ This review covers the Express entry point and routes, business logic, browser U
 - **Access control.** Order and customer routes expose data and allow writes without authentication. The full-store export uses a hard-coded shared key passed in the query string. Keep this build on a trusted machine or network. Use authenticated, authorized access and a managed credential before wider deployment. [Server routes](../server.js#L19) · [Export handler](../routes/reports.js#L61)
 - **Browser output.** Several views interpolate saved or user-entered values into `innerHTML`. Render these values as text using safe DOM APIs and validate values used in attributes. [Browser rendering](../public/js/app.js#L253)
 - **Persistence.** Each mutation rewrites the JSON file in place. An interrupted write can leave invalid JSON, and multiple processes using the same file can overwrite each other's changes. Use a single process per store and back up the file before testing or maintenance. [Store implementation](../lib/store.js#L17)
-- **Request handling.** Cart preview responses can arrive out of order, and the browser helpers provide no feedback for network errors. This can leave stale totals or make a failed action appear to have no result. [HTTP helpers](../public/js/app.js#L6) · [Cart preview](../public/js/app.js#L163)
 
 ## Verification
 

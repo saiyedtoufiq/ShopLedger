@@ -9,11 +9,11 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
 ## Checkout and transaction reliability
 
 - [ ] **Module 1. POS checkout, pricing, and GST**
-  - [ ] **Cart and checkout**
-    - [ ] Keep catalog search by name, SKU, category, and HSN and show available stock in the cart.
-    - [ ] Validate product IDs, positive whole quantities, payment mode, and customer selection on the server. Resolve prices from the catalog.
-    - [ ] Ignore stale preview responses, display request failures, and preserve the cart so the cashier can retry.
-    - [ ] Make checkout retries return the original result if the order was already saved. Verify double-clicks and a lost response after a successful save.
+  - [x] **Cart and checkout**
+    - [x] Keep catalog search by name, SKU, category, and HSN and show available stock in the cart.
+    - [x] Validate product IDs, positive whole quantities, payment mode, and customer selection on the server. Resolve prices from the catalog.
+    - [x] Ignore stale preview responses, display request failures, and preserve the cart so the cashier can retry.
+    - [x] Make checkout retries return the original result if the order was already saved. Verify double-clicks and a lost response after a successful save.
   - [ ] **Pricing, coupons, and tax**
     - [ ] Share line-level pricing, coupon eligibility and caps, GST by HSN, CGST/SGST split, and rounding across preview and checkout.
     - [ ] Save the product description, unit price, discount, GST rate, and calculated amounts needed to reproduce each new order.
