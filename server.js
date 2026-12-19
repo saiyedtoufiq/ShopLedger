@@ -13,7 +13,14 @@ var customerRoutes = require('./routes/customers');
 var reportRoutes = require('./routes/reports');
 
 var app = express();
+app.disable('x-powered-by');
+app.use(function (req, res, next) {
+  res.set('X-Frame-Options', 'DENY');
+  res.set('X-Content-Type-Options', 'nosniff');
+  next();
+});
 app.use(bodyParser.json());
+app.use(require('./routes/session').router);
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.use('/api', productRoutes);

@@ -4,10 +4,11 @@ ShopLedger is an internal point-of-sale and ledger app for Corner Shop Kirana & 
 
 ## Run locally
 
-Install Node.js and npm, then run these commands from the repository root.
+Use Node.js 22 and npm. From the repository root, replace USERNAME with your own account name and run these commands on first setup.
 
 ```sh
 npm install
+node lib/staff.js USERNAME admin
 npm start
 ```
 
@@ -18,7 +19,15 @@ $env:PORT = '3100'
 npm start
 ```
 
-The bundled `data/db.json` is the active data file. The app reads and writes this file directly. Use a disposable copy of the project for order, cancellation, and settlement testing. Run a single server process per data file and keep this version on a trusted machine or network. Most routes have no authentication, and the export endpoint returns the entire store.
+The bundled `data/db.json` is the active data file. The app reads and writes this file directly. Use a disposable copy of the project for order, cancellation, and settlement testing. Run a single server process per data file and keep this version on a trusted machine or network. Sign-in is required for business data and printable invoices. Only administrators can export the store.
+
+## Staff setup
+
+The local command prompts twice for a hidden password of 8 to 12 characters. Run it again with a different username and the role cashier, manager or admin to add another person. Running it for an existing username resets that password and role and invalidates prior sessions. Restrict filesystem access to the server operator. Keep data/staff.json private and separate from store exports. Use HTTPS behind a trusted proxy with SHOPLEDGER_HTTPS=1 for network use. Direct HTTP is for local testing.
+
+Cashiers can create and complete orders, view invoices, reports and accounts, and record settlements. Managers can also cancel orders and submit external refund evidence. An administrator other than the submitter must verify that evidence before approval. Set up two separate staff accounts for that workflow. Sessions expire after eight hours or a server restart.
+
+See the [refund workflow](docs/API.md#refund-verification) for manual verification and isolated Razorpay testing. No live funds are transferred by this app.
 
 ## Workflows
 

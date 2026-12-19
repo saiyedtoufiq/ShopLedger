@@ -827,3 +827,20 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+#signin, .locked > header, .locked > main, .locked > nav, .locked > footer { display: none; }
+.locked #signin {
+  display: grid;
+  gap: 12px;
+  max-width: 380px;
+  margin: 12vh auto;
+  padding: 30px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 6px 30px #0f172a14;
+}
+#signin h1, #signin p { margin: 0; }
+#signin input { padding: 10px; border: 1px solid #94a3b8; border-radius: 6px; }
+#signin-error { color: #b91c1c; }
+#signout { cursor: pointer; }
+.topbar-meta { flex-wrap: wrap; }

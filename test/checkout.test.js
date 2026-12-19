@@ -38,7 +38,9 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   await listen();
   t.after(() => server.listening && close());
 
-  function request(url, options) {
+  let cookie = '';
+  function request(url, options = {}) {
+    options.headers = { ...options.headers, cookie };
     return fetch('http://127.0.0.1:' + server.address().port + url, options);
   }
 
@@ -48,6 +50,33 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     return request(url, { method: 'POST', headers, body: JSON.stringify(body) });
   }
 
+  const staff = require(path.join(fixture, 'lib/staff.js'));
+  const password = require('node:crypto').randomUUID().slice(0, 12);
+  await assert.rejects(staff.setAccount('Till', 'cashier', password.slice(0, 7)), /8 to 12/);
+  await assert.rejects(staff.setAccount('Till', 'cashier', password + 'x'), /8 to 12/);
+  await staff.setAccount('Till', 'cashier', password.slice(0, 8));
+  assert.ok(await staff.authenticate('Till', password.slice(0, 8)));
+  async function login(name) {
+    const response = await post('/api/login', { name, password });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('set-cookie'), /HttpOnly/);
+    cookie = response.headers.get('set-cookie').split(';')[0];
+    assert.equal((await response.json()).name, name);
+  }
+  assert.equal((await request('/api/orders')).status, 401);
+  assert.equal((await request('/orders/1001/invoice')).status, 401);
+  await staff.setAccount('Clerk', 'manager', password);
+  await staff.setAccount('Till', 'cashier', password);
+  await staff.setAccount('Reviewer', 'admin', password);
+  assert.equal((await post('/api/login', { name: 'Clerk', password: 'bad' })).status, 401);
+  await login('Till');
+  assert.equal((await post('/api/orders/1/cancel', { staff: 'Reviewer', reason: 'X' })).status, 403);
+  assert.equal((await post('/api/orders/1/refund', {})).status, 403);
+  assert.equal((await request('/api/admin/export')).status, 403);
+  assert.equal((await request('/api/orders', { headers: { 'X-Desk-User': 'Clerk' } })).status, 401);
+  assert.equal((await post('/api/logout', {})).status, 200);
+  assert.equal((await request('/api/orders')).status, 401);
+  await login('Clerk');
   for (const url of ['/', '/api/products', '/api/customers', '/api/orders', '/api/reports/dashboard']) {
     const response = await request(url);
     assert.equal(response.status, 200);
@@ -165,7 +194,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   assert.deepEqual(afterCancel.products.map(product => product.stock), [3, 1]);
   assert.equal(afterCancel.customers[0].balance, 0);
 
-  const audit = { staff: 'Clerk', reason: 'Duplicate' };
+  const audit = { staff: 'Forged', reason: 'Duplicate' };
   assert.equal((await post('/api/orders/1001/cancel', audit)).status, 409);
   assert.deepEqual(readStore(), afterCancel);
 
@@ -199,7 +228,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal((await dashboard()).grossRevenue, hold.total);
     assert.equal((await post(url + '/cancel', {})).status, 400);
     const cancelled = await (await post(url + '/cancel', audit)).json();
-    assert.equal(cancelled.cancelledBy, audit.staff);
+    assert.equal(cancelled.cancelledBy, 'Clerk');
     assert.equal(cancelled.cancelReason, audit.reason);
     assert.ok(Date.parse(cancelled.cancelledAt));
     assert.deepEqual(state(), released);
@@ -257,10 +286,118 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal(cancelled.refund.paymentReference, 'PAY1');
     const queue = await (await request('/api/orders?status=refunds')).json();
     assert.deepEqual(queue.map(o => o.id), [92]);
-    const refund = { staff: 'Clerk', reference: 'REF1' };
+    const refund = { action: 'record', paymentReference: 'PAY1', amountPaise: 1200, reference: 'REF1' };
+    assert.equal((await post('/api/orders/92/refund', { ...refund, amountPaise: 1 })).status, 400);
+    assert.equal((await post('/api/orders/92/refund', { ...refund, paymentReference: 'PAY2' })).status, 409);
     assert.equal((await post('/api/orders/92/refund', refund)).status, 200);
     assert.equal((await post('/api/orders/92/refund', refund)).status, 409);
-    assert.equal(readStore().orders.find(o => o.id === 92).refund.reference, 'REF1');
+    const stored = () => readStore().orders.find(o => o.id === 92).refund;
+    assert.equal(stored().status, 'awaiting_approval');
+    const approval = { ...refund, action: 'approve' };
+    assert.equal((await post('/api/orders/92/refund', approval)).status, 403);
+    await login('Reviewer');
+    assert.equal((await post('/api/orders/92/refund', approval)).status, 200);
+    assert.equal((await post('/api/orders/92/refund', approval)).status, 409);
+    assert.equal(stored().reference, 'REF1');
+    assert.equal(stored().approvedBy, 'Reviewer');
+    assert.equal(stored().status, 'refunded');
+    const exported = await (await request('/api/admin/export')).json();
+    assert.ok(exported.orders);
+    assert.ok(!JSON.stringify(exported).includes('digest'));
     assert.equal(readStore().products[1].stock, 2);
+  });
+
+  await t.test('refund verification rejects mismatches and resumes a lost submission without duplicate effects', async t => {
+    const provider = require(path.join(fixture, 'lib/razorpay.js'));
+    const db = readStore();
+    db.orders.push({ id: 94, paymentMode: 'upi', total: 12, status: 'cancelled',
+      refund: { amount: 12, status: 'review' } });
+    fs.writeFileSync(dataFile, JSON.stringify(db));
+    const submit = () => post('/api/orders/94/refund', { action: 'sandbox', paymentReference: 'pay_94' });
+    const record = () => readStore().orders.at(-1).refund;
+    assert.equal((await submit()).status, 503);
+    assert.equal((await post('/api/orders/94/refund', { action: 'record', amountPaise: 1200,
+      paymentReference: 'PAY9', reference: 'ref1' })).status, 409);
+    t.mock.method(provider, 'available', () => true);
+    const payment = { id: 'pay_94', method: 'upi', amount: 1200, amount_refunded: 0,
+      status: 'captured', captured: true, currency: 'INR', notes: { shopledger_order_id: '94' } };
+    const providerRefund = { id: 'rfnd_94', payment_id: 'pay_94', amount: 1200, currency: 'INR', status: 'pending' };
+    let mismatch = {};
+    let sends = 0;
+    let release;
+    let entered;
+    const started = new Promise(resolve => { entered = resolve; });
+    t.mock.method(provider, 'request', async (url, body, key) => {
+      if (url === 'payments/pay_94') return { ...payment, ...mismatch };
+      if (url === 'refunds/rfnd_94') return providerRefund;
+      assert.equal(url, 'payments/pay_94/refund');
+      assert.equal(key, record().key);
+      assert.deepEqual(body, { amount: 1200, speed: 'normal' });
+      if (++sends === 1) {
+        entered();
+        await new Promise(resolve => { release = resolve; });
+        throw Error('Lost provider response');
+      }
+      return providerRefund;
+    });
+    for (mismatch of [{ amount: 1 }, { notes: {} }, { currency: 'USD' }, { method: 'card' },
+      { amount_refunded: 1 }, { captured: false }, { id: 'pay_95' }]) {
+      assert.equal((await submit()).status, 409);
+      assert.equal(record().status, 'review');
+    }
+    mismatch = {};
+    const first = submit();
+    await started;
+    assert.equal((await submit()).status, 409);
+    const savedKey = record().key;
+    release();
+    assert.equal((await first).status, 502);
+    assert.equal((await submit()).status, 200);
+    assert.equal(record().key, savedKey);
+    assert.equal(record().status, 'processing');
+    providerRefund.payment_id = 'pay_95';
+    assert.equal((await submit()).status, 409);
+    providerRefund.payment_id = 'pay_94';
+    providerRefund.status = 'processed';
+    assert.equal((await submit()).status, 200);
+    assert.equal(record().status, 'refunded');
+    assert.equal((await submit()).status, 409);
+    assert.equal(sends, 2);
+  });
+
+  await t.test('Razorpay test transport sends only a fixed endpoint and stable operation key', async t => {
+    const provider = require(path.join(fixture, 'lib/razorpay.js'));
+    const env = { RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET };
+    t.after(() => {
+      for (const [name, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+    process.env.RAZORPAY_KEY_ID = 'rzp_live_invalid';
+    process.env.RAZORPAY_KEY_SECRET = 'synthetic';
+    assert.equal(provider.available({ sandbox: true }), false);
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_synthetic';
+    assert.equal(provider.available({}), false);
+    assert.equal(provider.available({ sandbox: true }), true);
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      assert.equal(url, 'https://api.razorpay.com/v1/payments/pay_94/refund');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.headers['X-Refund-Idempotency'], 'unique-operation');
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(JSON.parse(options.body), { amount: 1200, speed: 'normal' });
+      return { ok: true, json: async () => ({ status: 'pending' }) };
+    });
+    const result = await provider.request('payments/pay_94/refund', { amount: 1200, speed: 'normal' }, 'unique-operation');
+    assert.equal(result.status, 'pending');
+  });
+
+  await t.test('credential rotation and expiry invalidate existing sessions', async t => {
+    await staff.setAccount('Reviewer', 'cashier', password);
+    assert.equal((await request('/api/session')).status, 401);
+    await login('Till');
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now + 9 * 3600000);
+    assert.equal((await request('/api/session')).status, 401);
   });
 });

@@ -7,6 +7,7 @@ var orders = require('../lib/orders');
 var ledger = require('../lib/ledger');
 
 var dates = require('../lib/dates');
+var allow = require('./session').allow;
 var router = express.Router();
 
 router.get('/orders', function (req, res) {
@@ -112,41 +113,44 @@ router.post('/orders', function (req, res) {
     pricing: totals
   });
 
+  order.createdBy = req.staff.name;
   if (key !== undefined) {
     db.checkoutRequests[key] = { fingerprint: fingerprint, order: order };
   }
-  store.appendAudit(db, 'ORDER_CREATED', 'Order #' + order.id + ' (' + customerName + ') ₹' + order.total.toFixed(2));
+  store.appendAudit(db, 'ORDER_CREATED', req.staff.name + ' / Order #' + order.id + ' (' + customerName + ') ₹' + order.total.toFixed(2));
   store.write(db);
 
   res.status(201).json(order);
 });
 
-function field(value) {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function transition(action, event, apply) {
-  router.post('/orders/:id/' + action, function (req, res) {
+function transition(action, event, apply, permission) {
+  router.post('/orders/:id/' + action, permission, function (req, res) {
     var db = store.read();
     var id = req.params.id;
     if (!orders.get(db, id)) return res.status(404).json({ error: 'Order not found' });
-    var body = req.body || {};
-    var staff = field(body.staff);
-    var detail = field(action === 'cancel' ? body.reason : body.reference);
-    if (action !== 'complete' && (!staff || !detail)) {
-      return res.status(400).json({ error: 'Staff name and ' +
-        (action === 'cancel' ? 'cancellation reason' : 'refund reference') + ' are required.' });
+    var reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    if (action === 'cancel' && (!reason || reason.length > 500)) {
+      return res.status(400).json({ error: 'Enter a cancellation reason of up to 500 characters.' });
     }
-    var result = apply(db, id, detail, staff);
+    var result = apply(db, id, reason, req.staff.name);
     if (!result.ok) return res.status(409).json({ error: result.error });
-    store.appendAudit(db, event, 'Order #' + id + ' ' + staff + ' ' + detail);
+    if (action === 'complete') result.order.completedBy = req.staff.name;
+    store.appendAudit(db, event, 'Order #' + id + ' ' + req.staff.name + ' ' + reason);
     store.write(db);
     res.json(result.order);
   });
 }
 
-transition('complete', 'ORDER_COMPLETED', orders.complete);
-transition('cancel', 'ORDER_CANCELLED', orders.cancel);
-transition('refund', 'REFUND_RECORDED', orders.recordRefund);
+transition('complete', 'ORDER_COMPLETED', orders.complete, allow('cashier', 'manager', 'admin'));
+transition('cancel', 'ORDER_CANCELLED', orders.cancel, allow('manager', 'admin'));
+
+router.post('/orders/:id/refund', allow('manager', 'admin'), async function (req, res) {
+  try {
+    res.json(await require('../lib/refunds').run(req.params.id, req.body, req.staff));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    res.status(502).json({ error: 'Refund unconfirmed. Check status before retrying the same request.' });
+  }
+});
 
 module.exports = router;

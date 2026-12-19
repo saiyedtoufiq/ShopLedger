@@ -1,3 +1,4 @@
+var session = null;
 var allProducts = [];
 var cartQuantities = {}; // productId -> qty
 var activeCategory = 'all';
@@ -9,7 +10,9 @@ var checkoutInFlight = false;
 function get(url, cb) {
   var x = new XMLHttpRequest();
   x.open('GET', url);
+  if (session) x.setRequestHeader('X-Desk-User', session.name);
   x.onload = function () {
+    if (x.status === 401 && session) lockSession();
     try {
       cb(JSON.parse(x.responseText), x.status);
     } catch (e) {
@@ -22,10 +25,12 @@ function get(url, cb) {
 function post(url, data, cb, checkoutKey) {
   var x = new XMLHttpRequest();
   x.open('POST', url);
+  if (session) x.setRequestHeader('X-Desk-User', session.name);
   x.setRequestHeader('Content-Type', 'application/json');
   if (checkoutKey) x.setRequestHeader('Idempotency-Key', checkoutKey);
   x.timeout = 15000;
   x.onload = function () {
+    if (x.status === 401 && session) lockSession();
     var parsed;
     try {
       parsed = JSON.parse(x.responseText);
@@ -127,8 +132,8 @@ function renderCatalogTable() {
     var disabled = pendingCheckout || !sellable ? ' disabled' : '';
 
     html += '<tr>' +
-      '<td><div><span class="sku-code">' + p.sku + '</span><span class="prod-name">' + p.name + '</span></div>' +
-      '<div class="prod-cat">' + p.category + ' · per ' + (p.unit || 'unit') + '</div></td>' +
+      '<td><div><span class="sku-code">' + orderText(p.sku) + '</span><span class="prod-name">' + orderText(p.name) + '</span></div>' +
+      '<div class="prod-cat">' + orderText(p.category) + ' · per ' + (p.unit || 'unit') + '</div></td>' +
       '<td><span class="hsn-badge">HSN ' + p.hsn + '</span><span class="gst-badge">' + p.gstPercent + '% GST</span></td>' +
       '<td class="r"><strong>' + fmtMoney(p.price) + '</strong></td>' +
       '<td class="r"><span id="stock-' + p.id + '">' + stockBadge(sellable, curQty) + '</span>' + reservedNote + '</td>' +
@@ -262,7 +267,7 @@ function renderCartItems(listEl, items, lines) {
   listEl.innerHTML = items.map(function (item, index) {
     var gross = lines ? fmtMoney(lines[index].gross) : '—';
     return '<div class="cart-mini-item">' +
-      '<div><span>' + item.name + ' &times; ' + item.qty + '</span>' +
+      '<div><span>' + orderText(item.name) + ' &times; ' + item.qty + '</span>' +
       '<div class="prod-cat">' + (item.sellable - item.qty) + ' left after cart</div></div>' +
       '<div class="r"><strong>' + gross + '</strong>' +
       '<button type="button" class="remove-item"' + (pendingCheckout ? ' disabled' : '') +
@@ -307,8 +312,8 @@ function loadCustomersDropdown() {
 
     for (var i = 0; i < customersList.length; i++) {
       var c = customersList[i];
-      posOpts += '<option value="' + c.id + '">' + c.name + ' (' + c.type + ' · Due: ' + fmtMoney(c.balance) + ')</option>';
-      settleOpts += '<option value="' + c.id + '">' + c.name + ' (Due: ' + fmtMoney(c.balance) + ')</option>';
+      posOpts += '<option value="' + c.id + '">' + orderText(c.name) + ' (' + orderText(c.type) + ' · Due: ' + fmtMoney(c.balance) + ')</option>';
+      settleOpts += '<option value="' + c.id + '">' + orderText(c.name) + ' (Due: ' + fmtMoney(c.balance) + ')</option>';
     }
 
     var selectedCustomer = getSelectedCartItems().length ? posSelect.value : '';
@@ -330,6 +335,7 @@ function orderTime(value) {
   return new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST';
 }
 
+var refundOrders = {};
 var orderRequest = 0;
 function loadOrders() {
   var version = ++orderRequest;
@@ -366,7 +372,7 @@ function loadOrders() {
         details = o.expiresAt ? 'Expires ' + orderTime(o.expiresAt) : 'Legacy order / no expiry';
         actions += ' <button class="btn btn-secondary" onclick="completeOrder(' + o.id + ')">Complete</button>';
       }
-      if (st === 'pending' || st === 'completed') {
+      if (session.role !== 'cashier' && (st === 'pending' || st === 'completed')) {
         actions += ' <button class="btn btn-danger-outline" onclick="cancelOrder(' + o.id + ')">Cancel</button>';
       }
       if (st === 'cancelled') {
@@ -377,8 +383,21 @@ function loadOrders() {
       if (o.refund) {
         details += ' / UPI refund ' + o.refund.status + ' ' + fmtMoney(o.refund.amount) +
           ' ' + (o.refund.paymentReference || '') + ' ' + (o.refund.reference || '');
-        if (['pending', 'review'].includes(o.refund.status)) {
-          actions += ' <button class="btn btn-secondary" onclick="recordRefund(' + o.id + ')">Record refund</button>';
+        details += ' ' + (o.refund.proposedPayment || '') + ' ' + (o.refund.submittedBy || '');
+        if (session.role !== 'cashier' && o.refund.status !== 'refunded') {
+          refundOrders[o.id] = o;
+          if (o.refund.status === 'awaiting_approval') {
+            if (session.role === 'admin' && session.name !== o.refund.submittedBy) {
+              actions += ' <button class="btn btn-secondary" onclick="reviewRefund(' + o.id + ', true)">Approve</button>' +
+                ' <button class="btn btn-danger-outline" onclick="reviewRefund(' + o.id + ', false)">Reject</button>';
+            }
+          } else if (!o.refund.key) {
+            actions += ' <button class="btn btn-secondary" onclick="recordRefund(' + o.id + ')">Record external refund</button>';
+          }
+          if (session.sandbox && o.refund.status !== 'awaiting_approval') {
+            actions += ' <button class="btn btn-secondary" onclick="sandboxRefund(' + o.id + ')">' +
+              (o.refund.key ? 'Check test refund' : 'Test refund') + '</button>';
+          }
         }
       }
 
@@ -388,7 +407,7 @@ function loadOrders() {
         '<td><strong>' + orderText(o.customer || 'Walk-in') + '</strong></td>' +
         '<td style="max-width:260px;font-size:12px;color:#475569">' + orderText(itemSummary) + '</td>' +
         '<td><span class="sku-code">' + (o.paymentMode || 'cash').toUpperCase() + '</span></td>' +
-        '<td>' + (o.coupon ? '<span class="gst-badge">' + o.coupon + '</span>' : '<span style="color:#94a3b8">-</span>') + '</td>' +
+        '<td>' + (o.coupon ? '<span class="gst-badge">' + orderText(o.coupon) + '</span>' : '<span style="color:#94a3b8">-</span>') + '</td>' +
         '<td class="r">' + fmtMoney(o.subtotal) + '</td>' +
         '<td class="r" style="color:#15803d">' + (o.discount ? '-' + fmtMoney(o.discount) : '₹0.00') + '</td>' +
         '<td class="r">' + fmtMoney(o.tax) + '</td>' +
@@ -430,15 +449,34 @@ window.completeOrder = function (id) {
 window.cancelOrder = function (id) {
   var reason = window.prompt('Reason for cancelling order #' + id + '?');
   if (!reason || !reason.trim()) return;
-  var staff = window.prompt('Staff member cancelling order #' + id + '?');
-  if (staff) changeOrder(id, 'cancel', { reason: reason, staff: staff });
+  changeOrder(id, 'cancel', { reason: reason });
 };
 
 window.recordRefund = function (id) {
-  var reference = window.prompt('Verify the original UPI payment and issue the refund externally first. Enter the successful refund reference for #' + id);
-  if (!reference || !reference.trim()) return;
-  var staff = window.prompt('Staff member recording this refund?');
-  if (staff) changeOrder(id, 'refund', { reference: reference, staff: staff });
+  var r = refundOrders[id].refund;
+  var payment = r.paymentReference || window.prompt('Original UPI payment reference for #' + id);
+  if (!payment) return;
+  var ref = window.prompt('Only after refunding ' + fmtMoney(r.amount) + ' externally, enter the successful refund reference for administrator review.');
+  if (ref) changeOrder(id, 'refund', { action: 'record', reference: ref, paymentReference: payment,
+    amountPaise: Math.round(r.amount * 100) });
+};
+
+window.reviewRefund = function (id, approve) {
+  var r = refundOrders[id].refund;
+  var reason = approve ? '' : window.prompt('Reason for rejecting the refund record');
+  if (!approve && !reason) return;
+  if (approve && !window.confirm('Verified ' + fmtMoney(r.amount) + ' refunded for payment ' +
+      r.proposedPayment + ' under reference ' + r.reference + ' with the provider?')) return;
+  changeOrder(id, 'refund', { action: approve ? 'approve' : 'reject', reference: r.reference,
+    reason: reason, paymentReference: r.proposedPayment, amountPaise: Math.round(r.amount * 100) });
+};
+
+window.sandboxRefund = function (id) {
+  var r = refundOrders[id].refund;
+  var payment = r.paymentReference || window.prompt('Razorpay test payment ID for #' + id);
+  if (payment && window.confirm('Submit or check test refund of ' + fmtMoney(r.amount) + ' for ' + payment + '?')) {
+    changeOrder(id, 'refund', { action: 'sandbox', paymentReference: payment });
+  }
 };
 
 function renderKhataTable(customers, settlements) {
@@ -447,9 +485,9 @@ function renderKhataTable(customers, settlements) {
     var c = customers[i];
     var balColor = c.balance > 0 ? '#b91c1c' : '#15803d';
     html += '<tr>' +
-      '<td><strong>' + c.name + '</strong><div class="prod-cat">' + c.phone + '</div></td>' +
-      '<td><span class="sku-code">' + c.type + '</span>' +
-      (c.gstin ? '<div class="prod-cat">' + c.gstin + '</div>' : '') + '</td>' +
+      '<td><strong>' + orderText(c.name) + '</strong><div class="prod-cat">' + orderText(c.phone) + '</div></td>' +
+      '<td><span class="sku-code">' + orderText(c.type) + '</span>' +
+      (c.gstin ? '<div class="prod-cat">' + orderText(c.gstin) + '</div>' : '') + '</td>' +
       '<td class="r">' + fmtMoney(c.creditLimit) + '</td>' +
       '<td class="r">' + fmtMoney(c.openingBalance) + '</td>' +
       '<td class="r">' + fmtMoney(c.totalBilled) + '</td>' +
@@ -464,8 +502,8 @@ function renderKhataTable(customers, settlements) {
   for (var j = 0; j < settlements.length; j++) {
     var s = settlements[j];
     feedHtml += '<div class="settlement-card">' +
-      '<div class="settlement-card-top"><span>' + s.customerName + '</span><span style="color:#15803d">+' + fmtMoney(s.amount) + '</span></div>' +
-      '<div class="settlement-card-sub">' + s.date + ' · ' + String(s.mode).toUpperCase() + ' · ' + (s.note || '') + '</div>' +
+      '<div class="settlement-card-top"><span>' + orderText(s.customerName) + '</span><span style="color:#15803d">+' + fmtMoney(s.amount) + '</span></div>' +
+      '<div class="settlement-card-sub">' + s.date + ' · ' + orderText(s.mode).toUpperCase() + ' · ' + orderText(s.note || '') + '</div>' +
       '</div>';
   }
   document.getElementById('settlements-list').innerHTML = feedHtml || '<div class="prod-cat">No settlements logged yet.</div>';
@@ -491,9 +529,9 @@ function renderInventoryAuditTable() {
     }
 
     html += '<tr>' +
-      '<td><span class="sku-code">' + p.sku + '</span></td>' +
-      '<td><strong>' + p.name + '</strong></td>' +
-      '<td>' + p.category + '</td>' +
+      '<td><span class="sku-code">' + orderText(p.sku) + '</span></td>' +
+      '<td><strong>' + orderText(p.name) + '</strong></td>' +
+      '<td>' + orderText(p.category) + '</td>' +
       '<td><span class="hsn-badge">' + p.hsn + '</span></td>' +
       '<td class="r">' + p.gstPercent + '%</td>' +
       '<td class="r">' + fmtMoney(p.price) + '</td>' +
@@ -538,8 +576,8 @@ function loadGstReconciliation() {
       html += '<tr>' +
         '<td><a class="btn-link" href="/orders/' + r.orderId + '/invoice" target="_blank">#' + r.orderId + ' &nearr;</a></td>' +
         '<td>' + r.date + '</td>' +
-        '<td>' + r.customer + '</td>' +
-        '<td>' + (r.coupon ? '<span class="gst-badge">' + r.coupon + '</span>' : '-') + '</td>' +
+        '<td>' + orderText(r.customer) + '</td>' +
+        '<td>' + (r.coupon ? '<span class="gst-badge">' + orderText(r.coupon) + '</span>' : '-') + '</td>' +
         '<td class="r">' + fmtMoney(r.ledgerSubtotal) + '</td>' +
         '<td class="r">-' + fmtMoney(r.ledgerDiscount) + '</td>' +
         '<td class="r">' + fmtMoney(r.ledgerTax) + '</td>' +
@@ -751,8 +789,59 @@ document.getElementById('btn-record-settlement').onclick = function () {
   });
 };
 
-// Initial boot
-loadProducts();
-loadCustomersDropdown();
-loadDashboardSummary();
-loadGstReconciliation();
+var expiryLock;
+var previousName;
+function lockSession() {
+  session = null;
+  document.body.className = 'locked';
+  document.getElementById('signin-error').textContent = 'Session ended. Sign in again.';
+}
+
+function startSession(account) {
+  if (!account || !account.name) return;
+  if (previousName && previousName !== account.name) return window.location.reload();
+  previousName = account.name;
+  session = account;
+  document.body.className = '';
+  document.getElementById('account').textContent = account.name + ' / ' + account.role + (account.sandbox ? ' / TEST' : '');
+  window.clearTimeout(expiryLock);
+  expiryLock = window.setTimeout(lockSession, Math.max(0, account.expiresAt - Date.now()));
+  loadProducts();
+  loadCustomersDropdown();
+  loadDashboardSummary();
+  loadGstReconciliation();
+  if (document.getElementById('view-orders').style.display !== 'none') loadOrders();
+}
+
+document.getElementById('signin').onsubmit = function (event) {
+  event.preventDefault();
+  var password = document.getElementById('staff-password');
+  post('/api/login', { name: document.getElementById('staff-name').value.trim(), password: password.value },
+    function (status, data) {
+      password.value = '';
+      if (status === 200) {
+        notifyOtherTabs();
+        return startSession(data);
+      }
+      document.getElementById('signin-error').textContent = (data && data.error) || 'Could not sign in.';
+    });
+};
+
+document.getElementById('signout').onclick = function () {
+  post('/api/logout', {}, function (status) {
+    if (status === 200) {
+      notifyOtherTabs();
+      window.location.reload();
+    }
+    else window.alert('Could not sign out. Retry before leaving this desk.');
+  });
+};
+if (window.addEventListener) {
+  window.addEventListener('storage', function (event) {
+    if (event.key === 'shopledger-session' && session) lockSession();
+  });
+}
+function notifyOtherTabs() {
+  try { window.localStorage.setItem('shopledger-session', String(Date.now())); } catch (e) {}
+}
+get('/api/session', startSession);

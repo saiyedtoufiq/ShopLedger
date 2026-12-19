@@ -32,9 +32,11 @@ router.post('/pricing/preview', function (req, res) {
   res.json(pricing.priceCart(result.items, body.coupon));
 });
 
-router.get('/admin/export', function (req, res) {
-  if (req.query.key != config.adminKey) return res.sendStatus(403);
-  res.json(store.read());
+router.get('/admin/export', require('./session').allow('admin'), function (req, res) {
+  var db = store.read();
+  store.appendAudit(db, 'STORE_EXPORTED', req.staff.name);
+  store.write(db);
+  res.json(db);
 });
 
 module.exports = router;

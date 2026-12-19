@@ -38,8 +38,9 @@ test('POS ignores stale previews and retries the same bill after a lost response
   }
 
   const context = {
-    window: { crypto: webcrypto },
+    window: { crypto: webcrypto, clearTimeout() {}, setTimeout() {} },
     document: {
+      body: {},
       getElementById: element,
       querySelector: selector => selector === '#products tbody' ? catalog : selector === '#orders tbody' ? register : {},
       querySelectorAll: () => []
@@ -47,6 +48,8 @@ test('POS ignores stale previews and retries the same bill after a lost response
     XMLHttpRequest: Request
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8'), context);
+  assert.equal(requests[0].url, '/api/session');
+  requests[0].respond(200, { name: 'Clerk', role: 'manager', expiresAt: Date.now() + 10000 });
   element('order-status').value = 'pending';
   element('order-status').onchange();
   assert.equal(element('place').textContent, 'Reserve Stock');
@@ -68,7 +71,7 @@ test('POS ignores stale previews and retries the same bill after a lost response
   context.window.prompt = () => ' Test ';
   context.window.cancelOrder(1);
   assert.equal(requests.at(-1).url, '/api/orders/1/cancel');
-  assert.equal(JSON.parse(requests.at(-1).body).staff, ' Test ');
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { reason: ' Test ' });
   element('payment-mode').value = 'cash';
   element('order-status').value = 'completed';
   requests.find(request => request.url === '/api/products').respond(200, [

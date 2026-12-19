@@ -29,10 +29,11 @@ router.post('/customers/:id/settle', function (req, res) {
     return res.status(400).json({ error: result.error });
   }
 
+  result.settlement.recordedBy = req.staff.name;
   store.appendAudit(
     db,
     'KHATA_SETTLEMENT',
-    result.customer.name + ' settled ₹' + body.amount + ' via ' + (body.mode || 'upi').toUpperCase()
+    req.staff.name + ' / ' + result.customer.name + ' settled ₹' + body.amount + ' via ' + (body.mode || 'upi').toUpperCase()
   );
   store.write(db);
 

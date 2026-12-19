@@ -6,7 +6,18 @@
   <title>ShopLedger — Billing, Inventory &amp; Khata ERP</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="locked">
+  <form id="signin">
+    <h1>ShopLedger</h1>
+    <p>Sign in to the order desk</p>
+    <label for="staff-name">Username</label>
+    <input id="staff-name" autocomplete="username" required maxlength="48">
+    <label for="staff-password">Password</label>
+    <input id="staff-password" type="password" autocomplete="current-password" required maxlength="256">
+    <button class="btn btn-primary">Sign in</button>
+    <div id="signin-error" role="alert"></div>
+    <small>First use? Run <code>Setup-Admin.cmd</code> on the server and choose an 8 to 12 character password.</small>
+  </form>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -19,6 +30,8 @@
         </div>
       </div>
       <div class="topbar-meta">
+        <span id="account"></span>
+        <button id="signout" class="meta-chip">Sign out</button>
         <span class="meta-chip" id="shop-gstin">GSTIN: 27AAAAA0000A1Z5</span>
         <button class="alert-chip" id="recon-alert-btn" title="View Accountant Invoice Reconciliation">
           <span class="dot"></span>

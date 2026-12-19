@@ -97,10 +97,10 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
 ## Shared use and release
 
 - [ ] **Module 8. Staff access and activity history**
-  - [ ] **Sign-in and permissions**
-    - [ ] Add staff sign-in, sign-out, and session expiry. Define cashier, manager, and administrator permissions.
-    - [ ] Enforce permissions on the server for orders, invoices, customer records, stock changes, reports, and refunds.
-    - [ ] Restrict full-store exports to administrators and replace the shared export key with authenticated access.
+  - [x] **Sign-in and permissions**
+    - [x] Add staff sign-in, sign-out, and session expiry. Define cashier, manager, and administrator permissions.
+    - [x] Enforce permissions on the server for orders, invoices, customer records, stock changes, reports, and refunds.
+    - [x] Restrict full-store exports to administrators and replace the shared export key with authenticated access.
   - [ ] **Safe display and audit history**
     - [ ] Render saved and user-entered text safely in browser views and printable invoices.
     - [ ] Record who performed stock adjustments, cancellations, refunds, settlements, and exports, with timestamps and reasons where applicable.
