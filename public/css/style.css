@@ -435,6 +435,7 @@ body {
   color: #b45309;
 }
 
+.status-pill.expired,
 .status-pill.cancelled {
   background: #fee2e2;
   color: #b91c1c;

@@ -60,7 +60,7 @@ test('CURRENT BEHAVIOUR: cancelling a pending order restores physical stock', ()
   inventory.reserve(db.products, items);
   assert.deepEqual(stockOf(product), { stock: 2, reserved: 1 });
 
-  assert.equal(orders.cancel(db, order.id, 'Test cancellation').ok, true);
+  assert.equal(orders.cancel(db, order.id, 'Test cancellation', 'Clerk').ok, true);
   assert.equal(order.status, 'cancelled');
   assert.deepEqual(stockOf(product), { stock: 4, reserved: 1 });
 });
@@ -92,9 +92,24 @@ test('cancelling a pending order restores physical stock exactly once', () => {
   const db = { products: [product], orders: [order] };
 
   inventory.reserve(db.products, items);
-  assert.equal(orders.cancel(db, order.id).ok, true);
+  assert.equal(orders.cancel(db, order.id, 'Test cancellation', 'Clerk').ok, true);
   assert.deepEqual(stockOf(product), { stock: 4, reserved: 1 });
 
-  assert.equal(orders.cancel(db, order.id).ok, false);
+  assert.equal(orders.cancel(db, order.id, 'Test cancellation', 'Clerk').ok, false);
   assert.deepEqual(stockOf(product), { stock: 4, reserved: 1 });
+});
+
+test('legacy pending orders have already deducted stock and charged khata', () => {
+  const product = productWithStock(2, 1);
+  const customer = { id: 5, totalBilled: 200, balance: 200 };
+  const order = { id: 10, status: 'pending', customerId: 5, paymentMode: 'khata', total: 200,
+    items: [{ productId: '1', qty: 2 }] };
+  const db = { products: [product], customers: [customer], orders: [order] };
+  assert.deepEqual(orders.expireDue(db, Date.now()), []);
+  assert.equal(orders.complete(db, 10).ok, true);
+  assert.deepEqual(stockOf(product), { stock: 2, reserved: 1 });
+  assert.equal(customer.balance, 200);
+  assert.equal(orders.cancel(db, 10, 'Duplicate', 'Clerk').ok, true);
+  assert.deepEqual(stockOf(product), { stock: 4, reserved: 1 });
+  assert.equal(customer.balance, 0);
 });

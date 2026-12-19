@@ -32,6 +32,7 @@ module.exports = {
     }
   },
 
+  pendingHours: 24,
   inventory: {
     defaultReorderLevel: 10,
     allowBackorder: false

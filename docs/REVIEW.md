@@ -1,6 +1,6 @@
 # ShopLedger project review
 
-This review covers the Express entry point and routes, business logic, browser UI and styles, configuration, and bundled JSON data. The issues below describe the current implementation.
+This review covers the Express entry point and routes, business logic, browser UI and styles, configuration, and bundled JSON data. This is a historical review. See the [API reference](API.md) for current behavior, including stock limits, date filters and cancellation.
 
 ## Billing and inventory
 

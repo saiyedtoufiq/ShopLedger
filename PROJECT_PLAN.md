@@ -22,18 +22,18 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
     - [x] Use the saved pricing details for new invoices. Preserve historical orders and report legacy discrepancies with the order ID and amount difference.
     - [x] Compare the cart preview, saved order, printable invoice, and GST reconciliation for the same sale.
 
-- [ ] **Module 2. Order history and pending orders**
-  - [ ] **Search and date filters**
-    - [ ] Preserve order search by ID, customer, and coupon and filters by status.
-    - [ ] Sort by chronological date and make date filters inclusive. Verify historical records, month and year boundaries, and invalid ranges.
-  - [ ] **Pending order lifecycle**
-    - [ ] Define when stock is reserved, when an order expires, and which actions can complete, release, or cancel it.
-    - [ ] Convert a reservation to a sale once on completion and release it once on expiry or cancellation. Show pending order value separately from completed sales.
-    - [ ] Verify competing orders for the last units, repeated actions, and completion after a reservation expires.
-  - [ ] **Full cancellation**
-    - [ ] Record the reason, time, and responsible staff member. Restore physical stock or release reservations according to the order state.
-    - [ ] Reverse the khata debit once for a cancelled khata sale. Use the refund workflow for confirmed UPI payments.
-    - [ ] Verify older order-line IDs, repeated cancellation, and persisted stock and balance changes.
+- [x] **Module 2. Order history and pending orders**
+  - [x] **Search and date filters**
+    - [x] Preserve order search by ID, customer, and coupon and filters by status.
+    - [x] Sort by chronological date and make date filters inclusive. Verify historical records, month and year boundaries, and invalid ranges.
+  - [x] **Pending order lifecycle**
+    - [x] Define when stock is reserved, when an order expires, and which actions can complete, release, or cancel it.
+    - [x] Convert a reservation to a sale once on completion and release it once on expiry or cancellation. Show pending order value separately from completed sales.
+    - [x] Verify competing orders for the last units, repeated actions, and completion after a reservation expires.
+  - [x] **Full cancellation**
+    - [x] Record the reason, time, and responsible staff member. Restore physical stock or release reservations according to the order state.
+    - [x] Reverse the khata debit once for a cancelled khata sale. Use the refund workflow for confirmed UPI payments.
+    - [x] Verify older order-line IDs, repeated cancellation, and persisted stock and balance changes.
 
 - [ ] **Module 3. Product catalog and inventory**
   - [ ] **Product management**

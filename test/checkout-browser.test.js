@@ -9,6 +9,7 @@ test('POS ignores stale previews and retries the same bill after a lost response
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   const elements = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, { value: '', style: {} }]));
   const catalog = {};
+  const register = {};
   const requests = [];
   const element = id => elements.get(id);
 
@@ -40,12 +41,34 @@ test('POS ignores stale previews and retries the same bill after a lost response
     window: { crypto: webcrypto },
     document: {
       getElementById: element,
-      querySelector: selector => selector === '#products tbody' ? catalog : {},
+      querySelector: selector => selector === '#products tbody' ? catalog : selector === '#orders tbody' ? register : {},
       querySelectorAll: () => []
     },
     XMLHttpRequest: Request
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8'), context);
+  element('order-status').value = 'pending';
+  element('order-status').onchange();
+  assert.equal(element('place').textContent, 'Reserve Stock');
+  element('btn-filter-orders').onclick();
+  requests.at(-1).respond(400, { error: 'Invalid dates' });
+  assert.equal(element('orders-filter-error').textContent, 'Invalid dates');
+  element('btn-reset-orders').onclick();
+  requests.at(-1).respond(200, [
+    { id: 1, status: 'pending', expiresAt: '2027-01-01T00:00:00Z' },
+    { id: 2, status: 'expired', expiredAt: '2026-01-01T00:00:00Z' },
+    { id: 3, status: 'cancelled', cancelReason: '<test>', cancelledBy: 'Clerk',
+      refund: { status: 'pending', amount: 40 } }
+  ]);
+  assert.match(register.innerHTML, /Expires/);
+  assert.match(register.innerHTML, /completeOrder\(1\)/);
+  assert.doesNotMatch(register.innerHTML, /cancelOrder\(2\)/);
+  assert.match(register.innerHTML, /&lt;test&gt; \/ Clerk/);
+  assert.match(register.innerHTML, /recordRefund\(3\)/);
+  context.window.prompt = () => ' Test ';
+  context.window.cancelOrder(1);
+  assert.equal(requests.at(-1).url, '/api/orders/1/cancel');
+  assert.equal(JSON.parse(requests.at(-1).body).staff, ' Test ');
   element('payment-mode').value = 'cash';
   element('order-status').value = 'completed';
   requests.find(request => request.url === '/api/products').respond(200, [

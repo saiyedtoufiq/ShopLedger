@@ -45,10 +45,21 @@ function fmtMoney(n) {
   return '₹' + val.toFixed(2);
 }
 
+var expiryTimer;
 function loadDashboardSummary() {
   get('/api/reports/dashboard', function (data) {
     if (!data || !data.summary) return;
     var s = data.summary;
+    document.getElementById('pending-option').textContent = 'Pending (hold for ' + s.pendingHours + ' h)';
+    window.clearTimeout(expiryTimer);
+    if (s.nextExpiry) {
+      var delay = Math.min(2147483647, Math.max(1000, Date.parse(s.nextExpiry) - Date.now() + 250));
+      expiryTimer = window.setTimeout(function () {
+        loadDashboardSummary();
+        loadProducts();
+        if (document.getElementById('view-orders').style.display !== 'none') loadOrders();
+      }, delay);
+    }
 
     document.getElementById('kpi-revenue').textContent = fmtMoney(s.grossRevenue);
     document.getElementById('kpi-tax').textContent =
@@ -56,7 +67,7 @@ function loadDashboardSummary() {
 
     document.getElementById('kpi-orders').textContent = s.totalOrders + ' Orders';
     document.getElementById('kpi-orders-sub').textContent =
-      s.activeOrdersCount + ' active · ' + s.pendingCount + ' pending · ' + s.cancelledCount + ' cancelled';
+      s.completedCount + ' completed / ' + s.pendingCount + ' pending (' + fmtMoney(s.pendingValue) + ') / ' + s.cancelledCount + ' cancelled / ' + s.expiredCount + ' expired';
 
     document.getElementById('kpi-khata').textContent = fmtMoney(s.totalKhataReceivable);
 
@@ -311,7 +322,17 @@ function loadCustomersDropdown() {
   });
 }
 
+function orderText(value) {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function orderTime(value) {
+  return new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST';
+}
+
+var orderRequest = 0;
 function loadOrders() {
+  var version = ++orderRequest;
   var search = document.getElementById('orders-search').value || '';
   var status = document.getElementById('orders-status').value || 'all';
   var from = document.getElementById('orders-from').value || '';
@@ -323,7 +344,14 @@ function loadOrders() {
     '&to=' + encodeURIComponent(to);
 
   get('/api/orders' + qs, function (data) {
-    if (!data) return;
+    if (version !== orderRequest) return;
+    var error = document.getElementById('orders-filter-error');
+    error.textContent = '';
+    if (!Array.isArray(data)) {
+      error.textContent = (data && data.error) || 'Could not load orders.';
+      document.querySelector('#orders tbody').innerHTML = '';
+      return;
+    }
     var html = '';
     for (var i = 0; i < data.length; i++) {
       var o = data[i];
@@ -332,25 +360,43 @@ function loadOrders() {
       }).join(', ');
 
       var st = o.status || 'completed';
-      var cancelBtn = st !== 'cancelled'
-        ? ' <button type="button" class="btn btn-danger-outline" onclick="cancelOrder(' + o.id + ')">Cancel</button>'
-        : '';
+      var details = '';
+      var actions = '';
+      if (st === 'pending') {
+        details = o.expiresAt ? 'Expires ' + orderTime(o.expiresAt) : 'Legacy order / no expiry';
+        actions += ' <button class="btn btn-secondary" onclick="completeOrder(' + o.id + ')">Complete</button>';
+      }
+      if (st === 'pending' || st === 'completed') {
+        actions += ' <button class="btn btn-danger-outline" onclick="cancelOrder(' + o.id + ')">Cancel</button>';
+      }
+      if (st === 'cancelled') {
+        details = [o.cancelReason, o.cancelledBy, o.cancelledAt && (String(o.cancelledAt).includes('T') ?
+          orderTime(o.cancelledAt) : o.cancelledAt)].filter(Boolean).join(' / ');
+      }
+      if (st === 'expired') details = orderTime(o.expiredAt);
+      if (o.refund) {
+        details += ' / UPI refund ' + o.refund.status + ' ' + fmtMoney(o.refund.amount) +
+          ' ' + (o.refund.paymentReference || '') + ' ' + (o.refund.reference || '');
+        if (['pending', 'review'].includes(o.refund.status)) {
+          actions += ' <button class="btn btn-secondary" onclick="recordRefund(' + o.id + ')">Record refund</button>';
+        }
+      }
 
       html += '<tr>' +
         '<td><strong>#' + o.id + '</strong></td>' +
         '<td>' + o.date + '</td>' +
-        '<td><strong>' + (o.customer || 'Walk-in') + '</strong></td>' +
-        '<td style="max-width:260px;font-size:12px;color:#475569">' + itemSummary + '</td>' +
+        '<td><strong>' + orderText(o.customer || 'Walk-in') + '</strong></td>' +
+        '<td style="max-width:260px;font-size:12px;color:#475569">' + orderText(itemSummary) + '</td>' +
         '<td><span class="sku-code">' + (o.paymentMode || 'cash').toUpperCase() + '</span></td>' +
         '<td>' + (o.coupon ? '<span class="gst-badge">' + o.coupon + '</span>' : '<span style="color:#94a3b8">-</span>') + '</td>' +
         '<td class="r">' + fmtMoney(o.subtotal) + '</td>' +
         '<td class="r" style="color:#15803d">' + (o.discount ? '-' + fmtMoney(o.discount) : '₹0.00') + '</td>' +
         '<td class="r">' + fmtMoney(o.tax) + '</td>' +
         '<td class="r"><strong>' + fmtMoney(o.total) + '</strong></td>' +
-        '<td><span class="status-pill ' + st + '">' + st + '</span></td>' +
+        '<td><span class="status-pill ' + st + '">' + st + '</span><div class="prod-cat">' + orderText(details) + '</div></td>' +
         '<td class="r" style="white-space:nowrap">' +
         '<a class="btn-link" href="/orders/' + o.id + '/invoice" target="_blank">Invoice &nearr;</a>' +
-        cancelBtn +
+        actions +
         '</td>' +
         '</tr>';
     }
@@ -363,21 +409,36 @@ function loadOrders() {
   });
 }
 
-window.cancelOrder = function (orderId) {
-  var msgEl = document.getElementById('orders-action-msg');
-  post('/api/orders/' + orderId + '/cancel', { reason: 'Cancelled from Order Register' }, function (status, res) {
-    if (status === 200) {
-      msgEl.className = 'ok';
-      msgEl.textContent = 'Order #' + orderId + ' has been marked as cancelled and inventory release was triggered.';
-      loadOrders();
-      loadProducts();
-      loadCustomersDropdown();
-      loadDashboardSummary();
-    } else {
-      msgEl.className = 'err';
-      msgEl.textContent = (res && res.error) ? res.error : 'Failed to cancel order';
-    }
+function changeOrder(id, action, payload) {
+  var msg = document.getElementById('orders-action-msg');
+  post('/api/orders/' + id + '/' + action, payload, function (status, res) {
+    msg.className = status === 200 ? 'ok' : 'err';
+    msg.textContent = status === 200 ? 'Order #' + id + ' ' + res.status +
+      (res.refund ? '. UPI refund: ' + res.refund.status : '') :
+      (res && res.error) || 'Check the order status before retrying.';
+    loadOrders();
+    loadProducts();
+    loadCustomersDropdown();
+    loadDashboardSummary();
   });
+}
+
+window.completeOrder = function (id) {
+  if (window.confirm('Complete order #' + id + ' and commit stock?')) changeOrder(id, 'complete', {});
+};
+
+window.cancelOrder = function (id) {
+  var reason = window.prompt('Reason for cancelling order #' + id + '?');
+  if (!reason || !reason.trim()) return;
+  var staff = window.prompt('Staff member cancelling order #' + id + '?');
+  if (staff) changeOrder(id, 'cancel', { reason: reason, staff: staff });
+};
+
+window.recordRefund = function (id) {
+  var reference = window.prompt('Verify the original UPI payment and issue the refund externally first. Enter the successful refund reference for #' + id);
+  if (!reference || !reference.trim()) return;
+  var staff = window.prompt('Staff member recording this refund?');
+  if (staff) changeOrder(id, 'refund', { reference: reference, staff: staff });
 };
 
 function renderKhataTable(customers, settlements) {
@@ -501,7 +562,11 @@ function showTab(which) {
     document.getElementById('view-' + t).style.display = (t === which) ? '' : 'none';
     document.getElementById('tab-' + t).className = (t === which) ? 'tab-link active' : 'tab-link';
   }
-  if (which === 'orders') loadOrders();
+  if (which === 'orders') {
+    loadOrders();
+    loadDashboardSummary();
+  }
+  if (which === 'new') loadProducts();
   if (which === 'khata') loadCustomersDropdown();
   if (which === 'audit') {
     loadGstReconciliation();
@@ -581,9 +646,12 @@ function renderCheckoutControls() {
   var button = document.getElementById('place');
   button.disabled = checkoutInFlight;
   button.textContent = checkoutInFlight ? 'Saving Order…' :
-    (locked ? 'Retry Checkout' : 'Place Order & Commit Stock');
+    locked ? 'Retry Checkout' :
+    document.getElementById('order-status').value === 'pending' ? 'Reserve Stock' : 'Place Order & Commit Stock';
   renderCatalogTable();
 }
+
+document.getElementById('order-status').onchange = renderCheckoutControls;
 
 document.getElementById('place').onclick = function () {
   if (checkoutInFlight) return;
@@ -623,7 +691,10 @@ document.getElementById('place').onclick = function () {
       pendingCheckout = null;
       cartQuantities = {};
       msg.className = 'ok';
-      msg.innerHTML = '<strong>Order #' + res.id + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
+      if (res.status === 'pending') {
+        msg.textContent = 'Order #' + res.id + ' reserved until ' + orderTime(res.expiresAt) +
+          '. Complete or cancel it in Order History.';
+      } else msg.innerHTML = '<strong>Order #' + res.id + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
         ' &middot; <a href="/orders/' + res.id + '/invoice" target="_blank">Open GST Invoice &nearr;</a>';
       loadProducts();
       updateCartPreview();

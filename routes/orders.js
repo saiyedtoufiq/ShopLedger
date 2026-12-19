@@ -6,6 +6,7 @@ var pricing = require('../lib/pricing');
 var orders = require('../lib/orders');
 var ledger = require('../lib/ledger');
 
+var dates = require('../lib/dates');
 var router = express.Router();
 
 router.get('/orders', function (req, res) {
@@ -16,6 +17,12 @@ router.get('/orders', function (req, res) {
     from: req.query.from || '',
     to: req.query.to || ''
   };
+  var from = dates.normalizeDateKey(filters.from);
+  var to = dates.normalizeDateKey(filters.to);
+  if (typeof filters.from !== 'string' || typeof filters.to !== 'string' ||
+      (filters.from && !from) || (filters.to && !to) || (from && to && from > to)) {
+    return res.status(400).json({ error: 'Enter valid dates with the start on or before the end.' });
+  }
   res.json(orders.list(db, filters));
 });
 
@@ -88,14 +95,13 @@ router.post('/orders', function (req, res) {
   }
 
   var totals = priced.totals;
-  if (paymentMode === 'khata') {
+  if (paymentMode === 'khata' && status === 'completed') {
     var khataRes = ledger.chargeOrderToKhata(db, customerId, totals.total);
     if (!khataRes.ok) {
       return res.status(409).json({ error: khataRes.error });
     }
   }
 
-  inventory.reserve(db.products, items);
 
   var order = orders.add(db, {
     customer: customerName,
@@ -115,19 +121,32 @@ router.post('/orders', function (req, res) {
   res.status(201).json(order);
 });
 
-router.post('/orders/:id/cancel', function (req, res) {
-  var db = store.read();
-  var reason = (req.body && req.body.reason) ? req.body.reason : 'Cancelled from order desk';
-  var result = orders.cancel(db, req.params.id, reason);
+function field(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
 
-  if (!result.ok) {
-    return res.status(400).json({ error: result.error });
-  }
+function transition(action, event, apply) {
+  router.post('/orders/:id/' + action, function (req, res) {
+    var db = store.read();
+    var id = req.params.id;
+    if (!orders.get(db, id)) return res.status(404).json({ error: 'Order not found' });
+    var body = req.body || {};
+    var staff = field(body.staff);
+    var detail = field(action === 'cancel' ? body.reason : body.reference);
+    if (action !== 'complete' && (!staff || !detail)) {
+      return res.status(400).json({ error: 'Staff name and ' +
+        (action === 'cancel' ? 'cancellation reason' : 'refund reference') + ' are required.' });
+    }
+    var result = apply(db, id, detail, staff);
+    if (!result.ok) return res.status(409).json({ error: result.error });
+    store.appendAudit(db, event, 'Order #' + id + ' ' + staff + ' ' + detail);
+    store.write(db);
+    res.json(result.order);
+  });
+}
 
-  store.appendAudit(db, 'ORDER_CANCELLED', 'Order #' + result.order.id + ' cancelled');
-  store.write(db);
-
-  res.json(result.order);
-});
+transition('complete', 'ORDER_COMPLETED', orders.complete);
+transition('cancel', 'ORDER_CANCELLED', orders.cancel);
+transition('refund', 'REFUND_RECORDED', orders.recordRefund);
 
 module.exports = router;

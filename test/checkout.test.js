@@ -156,7 +156,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal(row['invoice' + field], preview.totals[field.toLowerCase()]);
   }
 
-  const cancelled = await post('/api/orders/1001/cancel', {});
+  const cancelled = await post('/api/orders/1001/cancel', { staff: 'Clerk', reason: 'Duplicate' });
   assert.equal(cancelled.status, 200);
   assert.equal((await cancelled.json()).status, 'cancelled');
   assert.deepEqual(await post('/api/orders', sale, key).then(response => response.json()), order);
@@ -164,4 +164,103 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   assert.equal(afterCancel.orders[0].status, 'cancelled');
   assert.deepEqual(afterCancel.products.map(product => product.stock), [3, 1]);
   assert.equal(afterCancel.customers[0].balance, 0);
+
+  const audit = { staff: 'Clerk', reason: 'Duplicate' };
+  assert.equal((await post('/api/orders/1001/cancel', audit)).status, 409);
+  assert.deepEqual(readStore(), afterCancel);
+
+  await t.test('last units are held once, billed at completion, and reversed once', async () => {
+    const pending = { ...sale, status: 'pending', coupon: '' };
+    const results = await Promise.all([post('/api/orders', pending), post('/api/orders', pending)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+    const hold = await results.find(r => r.status === 201).json();
+    assert.equal(Date.parse(hold.expiresAt) - Date.parse(hold.createdAt), 86400000);
+    const url = '/api/orders/' + hold.id;
+    const state = () => {
+      const db = readStore();
+      return [db.products.map(p => [p.stock, p.reserved || 0]), db.customers[0].balance];
+    };
+    const released = [[[3, 2], [1, 0]], 0];
+    assert.deepEqual(state(), [[[3, 3], [1, 1]], 0]);
+    const dashboard = async () => (await (await request('/api/reports/dashboard')).json()).summary;
+    const summary = await dashboard();
+    assert.equal(summary.nextExpiry, hold.expiresAt);
+    assert.equal(summary.pendingValue, hold.total);
+    assert.equal(summary.grossRevenue, 0);
+    // The earlier price increase now exceeds the account limit.
+    assert.equal((await post(url + '/complete', {})).status, 409);
+    assert.deepEqual(state(), [[[3, 3], [1, 1]], 0]);
+    const approved = readStore();
+    approved.customers[0].creditLimit = 10000;
+    fs.writeFileSync(dataFile, JSON.stringify(approved));
+    assert.equal((await post(url + '/complete', {})).status, 200);
+    assert.equal((await post(url + '/complete', {})).status, 409);
+    assert.deepEqual(state(), [[[2, 2], [0, 0]], hold.total]);
+    assert.equal((await dashboard()).grossRevenue, hold.total);
+    assert.equal((await post(url + '/cancel', {})).status, 400);
+    const cancelled = await (await post(url + '/cancel', audit)).json();
+    assert.equal(cancelled.cancelledBy, audit.staff);
+    assert.equal(cancelled.cancelReason, audit.reason);
+    assert.ok(Date.parse(cancelled.cancelledAt));
+    assert.deepEqual(state(), released);
+
+    for (const expire of [false, true]) {
+      const next = await (await post('/api/orders', pending)).json();
+      const base = '/api/orders/' + next.id;
+      if (expire) {
+        const db = readStore();
+        db.orders.at(-1).expiresAt = new Date(0).toISOString();
+        fs.writeFileSync(dataFile, JSON.stringify(db));
+        assert.equal((await post(base + '/complete', {})).status, 409);
+        assert.equal(readStore().orders.at(-1).status, 'expired');
+      } else {
+        assert.equal((await post(base + '/cancel', audit)).status, 200);
+      }
+      assert.equal((await post(base + '/cancel', audit)).status, 409);
+      assert.equal((await post(base + '/complete', {})).status, 409);
+      assert.deepEqual(state(), released);
+    }
+  });
+
+  await t.test('cancellation preserves an existing settlement as account credit', async () => {
+    const completed = await (await post('/api/orders', { ...sale, coupon: '' })).json();
+    assert.equal((await post('/api/customers/1/settle', { amount: '50', mode: 'cash' })).status, 201);
+    assert.equal(readStore().customers[0].balance, completed.total - 50);
+    assert.equal((await post('/api/orders/' + completed.id + '/cancel', audit)).status, 200);
+    assert.equal(readStore().customers[0].balance, -50);
+    assert.equal(readStore().customers[0].totalSettled, 50);
+    assert.deepEqual(readStore().products.map(p => p.stock), [3, 1]);
+  });
+
+  await t.test('historical dates, invalid ranges, search and manual UPI refunds', async () => {
+    const db = readStore();
+    db.orders.push(
+      { id: 91, date: '31/12/2023', customer: 'Sample', coupon: 'OLD' },
+      { id: 92, date: '1/1/2024', status: 'completed', paymentMode: 'upi',
+        paymentStatus: 'confirmed', paymentReference: 'PAY1', total: 12, items: [{ productId: '2', qty: 1 }] },
+      { id: 93, date: '2024-02-01', status: 'cancelled' }
+    );
+    fs.writeFileSync(dataFile, JSON.stringify(db));
+    for (const [query, ids] of [
+      ['from=2023-12-31&to=2024-01-01', [92, 91]],
+      ['from=2024-01-01&to=2024-02-01', [93, 92]],
+      ['search=%2392', [92]], ['search=sample&status=completed&to=2024-01-01', [91]], ['search=old', [91]]
+    ]) {
+      const rows = await (await request('/api/orders?' + query)).json();
+      assert.deepEqual(rows.map(o => o.id), ids);
+    }
+    for (const query of ['from=2024-02-30', 'to=bad', 'from=2024-01-01&to=2023-12-31']) {
+      assert.equal((await request('/api/orders?' + query)).status, 400);
+    }
+    const cancelled = await (await post('/api/orders/92/cancel', audit)).json();
+    assert.equal(cancelled.refund.status, 'pending');
+    assert.equal(cancelled.refund.paymentReference, 'PAY1');
+    const queue = await (await request('/api/orders?status=refunds')).json();
+    assert.deepEqual(queue.map(o => o.id), [92]);
+    const refund = { staff: 'Clerk', reference: 'REF1' };
+    assert.equal((await post('/api/orders/92/refund', refund)).status, 200);
+    assert.equal((await post('/api/orders/92/refund', refund)).status, 409);
+    assert.equal(readStore().orders.find(o => o.id === 92).refund.reference, 'REF1');
+    assert.equal(readStore().products[1].stock, 2);
+  });
 });

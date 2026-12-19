@@ -25,7 +25,7 @@ The bundled `data/db.json` is the active data file. The app reads and writes thi
 | Area | What you can do |
 | --- | --- |
 | New Order (POS) | Find products by name, SKU, category, or HSN. Add quantities, preview discounts and GST, and record cash, UPI, or khata sales. |
-| Order History | Search and filter orders, open printable HTML invoices, and cancel orders. See the review notes for the current cancellation and date-filtering issues. |
+| Order History | Search by ID, customer or coupon. Filter by status and inclusive dates. Complete reservations, cancel orders, or record external UPI refunds. See the [order workflow](docs/API.md#reservations-and-full-cancellations). |
 | Customer Khata | View credit balances and record cash, UPI, or bank-transfer settlements. |
 | Inventory & GST Audit | Compare physical, reserved, and sellable stock. Compare stored order totals with recalculated invoice figures. |
 
