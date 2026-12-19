@@ -7,7 +7,11 @@ const path = require('node:path');
 test('checkout validates input and commits a retried sale only once', async (t) => {
   const root = path.join(__dirname, '..');
   const fixture = fs.mkdtempSync(path.join(__dirname, 'checkout-'));
-  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  let store;
+  t.after(async () => {
+    if (store) await store.close();
+    fs.rmSync(fixture, { recursive: true, force: true });
+  });
   for (const entry of ['server.js', 'config.js', 'lib', 'routes', 'public']) {
     fs.cpSync(path.join(root, entry), path.join(fixture, entry), { recursive: true });
   }
@@ -19,10 +23,45 @@ test('checkout validates input and commits a retried sale only once', async (t) 
       { id: 2, name: 'Sample Tea', sku: 'T002', category: 'Drinks', hsn: '0902', price: 700, stock: 1 }
     ],
     customers: [{ id: 1, name: 'Sample Account', creditLimit: 5000 }],
-    orders: [], auditLog: [], settlements: [], nextOrderId: 1001, nextSettlementId: 501
+    orders: [], auditLog: [], checkoutRequests: {}, settlements: [], nextOrderId: 1001, nextSettlementId: 501
   };
   fs.writeFileSync(dataFile, JSON.stringify(initial));
-  const readStore = () => JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+  const settings = require(path.join(fixture, 'config.js')).database;
+  settings.client = 'sqlite';
+  settings.storage = path.join(fixture, 'data', 'test.sqlite');
+  if (process.env.SHOPLEDGER_TEST_MYSQL === '1') {
+    const moduleFile = path.join(fixture, 'lib/store.js');
+    const sqlite = require(moduleFile);
+    try { assert.deepEqual(await sqlite.read(), initial); }
+    finally { await sqlite.close(); }
+    delete require.cache[moduleFile];
+    fs.writeFileSync(dataFile, '{}'); // MySQL must import the newer SQLite copy.
+    settings.client = 'mysql';
+    settings.mysql.database = 'shopledger_test_' + require('node:crypto').randomBytes(8).toString('hex');
+    settings.mysql.host = '127.0.0.1';
+    settings.mysql.port = Number(process.env.TEST_MYSQL_PORT);
+    settings.mysql.username = process.env.TEST_MYSQL_USER;
+    settings.mysql.password = process.env.TEST_MYSQL_PASSWORD || '';
+    const { Sequelize } = require('sequelize');
+    const admin = new Sequelize({ ...settings.mysql, dialect: 'mysql', logging: false, database: '' });
+    const schema = admin.getQueryInterface();
+    await schema.createDatabase(settings.mysql.database);
+    t.after(async () => {
+      try { await schema.dropDatabase(settings.mysql.database); }
+      finally { await admin.close(); }
+    });
+  }
+  store = require(path.join(fixture, 'lib/store.js'));
+  const readStore = store.read;
+  const writeFixture = data => store.transaction(db => Object.assign(db, data));
+  await t.test('a late constraint failure rolls back stock, balances, orders and counters', async () => {
+    await assert.rejects(store.transaction(db => {
+      db.products[0].stock--;
+      db.customers[0].balance = 900;
+      for (let i = 0; i < 2; i++) db.orders.push({ id: db.nextOrderId++, paymentReference: 'duplicate' });
+    }), { name: 'SequelizeUniqueConstraintError' });
+    assert.deepEqual(await readStore(), initial);
+  });
   const app = require(path.join(fixture, 'server.js'));
   const key = 'checkout-test-1';
   let discardResponse = true;
@@ -110,7 +149,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal(overStock.status, 409);
     assert.match((await overStock.json()).error, /Sample Rice/);
   }
-  assert.deepEqual(readStore(), initial);
+  assert.deepEqual(await readStore(), initial);
 
   const preview = await post('/api/pricing/preview', sale).then(response => response.json());
   assert.equal(preview.totals.discount, 150);
@@ -127,7 +166,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal(rejected.status, 400);
     assert.equal((await rejected.json()).error, invalid.couponStatus.error);
   }
-  assert.deepEqual(readStore(), initial);
+  assert.deepEqual(await readStore(), initial);
 
   const responses = await Promise.allSettled([post('/api/orders', sale, key), post('/api/orders', sale, key)]);
   assert.equal(responses.filter(response => response.status === 'rejected').length, 1);
@@ -152,7 +191,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   assert.equal(conflict.status, 409);
   await conflict.json();
 
-  const persisted = readStore();
+  const persisted = await readStore();
   assert.deepEqual(persisted.orders, [order]);
   assert.deepEqual(persisted.products.map(product => product.stock), [2, 0]);
   assert.equal(persisted.customers[0].balance, order.total);
@@ -171,7 +210,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   // Catalog and pricing-rule updates must leave already-issued invoices reproducible.
   persisted.products[0].name = 'Renamed rice';
   persisted.products[0].price = 5000;
-  fs.writeFileSync(dataFile, JSON.stringify(persisted));
+  await writeFixture(persisted);
   const config = require(path.join(fixture, 'config.js'));
   config.tax.hsnSlabs['1006'] = 18;
   config.coupons.SAVE10.active = false;
@@ -189,14 +228,14 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   assert.equal(cancelled.status, 200);
   assert.equal((await cancelled.json()).status, 'cancelled');
   assert.deepEqual(await post('/api/orders', sale, key).then(response => response.json()), order);
-  const afterCancel = readStore();
+  const afterCancel = await readStore();
   assert.equal(afterCancel.orders[0].status, 'cancelled');
   assert.deepEqual(afterCancel.products.map(product => product.stock), [3, 1]);
   assert.equal(afterCancel.customers[0].balance, 0);
 
   const audit = { staff: 'Forged', reason: 'Duplicate' };
   assert.equal((await post('/api/orders/1001/cancel', audit)).status, 409);
-  assert.deepEqual(readStore(), afterCancel);
+  assert.deepEqual(await readStore(), afterCancel);
 
   await t.test('last units are held once, billed at completion, and reversed once', async () => {
     const pending = { ...sale, status: 'pending', coupon: '' };
@@ -205,12 +244,12 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     const hold = await results.find(r => r.status === 201).json();
     assert.equal(Date.parse(hold.expiresAt) - Date.parse(hold.createdAt), 86400000);
     const url = '/api/orders/' + hold.id;
-    const state = () => {
-      const db = readStore();
+    const state = async () => {
+      const db = await readStore();
       return [db.products.map(p => [p.stock, p.reserved || 0]), db.customers[0].balance];
     };
     const released = [[[3, 2], [1, 0]], 0];
-    assert.deepEqual(state(), [[[3, 3], [1, 1]], 0]);
+    assert.deepEqual(await state(), [[[3, 3], [1, 1]], 0]);
     const dashboard = async () => (await (await request('/api/reports/dashboard')).json()).summary;
     const summary = await dashboard();
     assert.equal(summary.nextExpiry, hold.expiresAt);
@@ -218,58 +257,58 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal(summary.grossRevenue, 0);
     // The earlier price increase now exceeds the account limit.
     assert.equal((await post(url + '/complete', {})).status, 409);
-    assert.deepEqual(state(), [[[3, 3], [1, 1]], 0]);
-    const approved = readStore();
+    assert.deepEqual(await state(), [[[3, 3], [1, 1]], 0]);
+    const approved = await readStore();
     approved.customers[0].creditLimit = 10000;
-    fs.writeFileSync(dataFile, JSON.stringify(approved));
+    await writeFixture(approved);
     assert.equal((await post(url + '/complete', {})).status, 200);
     assert.equal((await post(url + '/complete', {})).status, 409);
-    assert.deepEqual(state(), [[[2, 2], [0, 0]], hold.total]);
+    assert.deepEqual(await state(), [[[2, 2], [0, 0]], hold.total]);
     assert.equal((await dashboard()).grossRevenue, hold.total);
     assert.equal((await post(url + '/cancel', {})).status, 400);
     const cancelled = await (await post(url + '/cancel', audit)).json();
     assert.equal(cancelled.cancelledBy, 'Clerk');
     assert.equal(cancelled.cancelReason, audit.reason);
     assert.ok(Date.parse(cancelled.cancelledAt));
-    assert.deepEqual(state(), released);
+    assert.deepEqual(await state(), released);
 
     for (const expire of [false, true]) {
       const next = await (await post('/api/orders', pending)).json();
       const base = '/api/orders/' + next.id;
       if (expire) {
-        const db = readStore();
+        const db = await readStore();
         db.orders.at(-1).expiresAt = new Date(0).toISOString();
-        fs.writeFileSync(dataFile, JSON.stringify(db));
+        await writeFixture(db);
         assert.equal((await post(base + '/complete', {})).status, 409);
-        assert.equal(readStore().orders.at(-1).status, 'expired');
+        assert.equal((await readStore()).orders.at(-1).status, 'expired');
       } else {
         assert.equal((await post(base + '/cancel', audit)).status, 200);
       }
       assert.equal((await post(base + '/cancel', audit)).status, 409);
       assert.equal((await post(base + '/complete', {})).status, 409);
-      assert.deepEqual(state(), released);
+      assert.deepEqual(await state(), released);
     }
   });
 
   await t.test('cancellation preserves an existing settlement as account credit', async () => {
     const completed = await (await post('/api/orders', { ...sale, coupon: '' })).json();
     assert.equal((await post('/api/customers/1/settle', { amount: '50', mode: 'cash' })).status, 201);
-    assert.equal(readStore().customers[0].balance, completed.total - 50);
+    assert.equal((await readStore()).customers[0].balance, completed.total - 50);
     assert.equal((await post('/api/orders/' + completed.id + '/cancel', audit)).status, 200);
-    assert.equal(readStore().customers[0].balance, -50);
-    assert.equal(readStore().customers[0].totalSettled, 50);
-    assert.deepEqual(readStore().products.map(p => p.stock), [3, 1]);
+    assert.equal((await readStore()).customers[0].balance, -50);
+    assert.equal((await readStore()).customers[0].totalSettled, 50);
+    assert.deepEqual((await readStore()).products.map(p => p.stock), [3, 1]);
   });
 
   await t.test('historical dates, invalid ranges, search and manual UPI refunds', async () => {
-    const db = readStore();
+    const db = await readStore();
     db.orders.push(
       { id: 91, date: '31/12/2023', customer: 'Sample', coupon: 'OLD' },
       { id: 92, date: '1/1/2024', status: 'completed', paymentMode: 'upi',
         paymentStatus: 'confirmed', paymentReference: 'PAY1', total: 12, items: [{ productId: '2', qty: 1 }] },
       { id: 93, date: '2024-02-01', status: 'cancelled' }
     );
-    fs.writeFileSync(dataFile, JSON.stringify(db));
+    await writeFixture(db);
     for (const [query, ids] of [
       ['from=2023-12-31&to=2024-01-01', [92, 91]],
       ['from=2024-01-01&to=2024-02-01', [93, 92]],
@@ -291,30 +330,30 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal((await post('/api/orders/92/refund', { ...refund, paymentReference: 'PAY2' })).status, 409);
     assert.equal((await post('/api/orders/92/refund', refund)).status, 200);
     assert.equal((await post('/api/orders/92/refund', refund)).status, 409);
-    const stored = () => readStore().orders.find(o => o.id === 92).refund;
-    assert.equal(stored().status, 'awaiting_approval');
+    const stored = async () => (await readStore()).orders.find(o => o.id === 92).refund;
+    assert.equal((await stored()).status, 'awaiting_approval');
     const approval = { ...refund, action: 'approve' };
     assert.equal((await post('/api/orders/92/refund', approval)).status, 403);
     await login('Reviewer');
     assert.equal((await post('/api/orders/92/refund', approval)).status, 200);
     assert.equal((await post('/api/orders/92/refund', approval)).status, 409);
-    assert.equal(stored().reference, 'REF1');
-    assert.equal(stored().approvedBy, 'Reviewer');
-    assert.equal(stored().status, 'refunded');
+    assert.equal((await stored()).reference, 'REF1');
+    assert.equal((await stored()).approvedBy, 'Reviewer');
+    assert.equal((await stored()).status, 'refunded');
     const exported = await (await request('/api/admin/export')).json();
     assert.ok(exported.orders);
     assert.ok(!JSON.stringify(exported).includes('digest'));
-    assert.equal(readStore().products[1].stock, 2);
+    assert.equal((await readStore()).products[1].stock, 2);
   });
 
   await t.test('refund verification rejects mismatches and resumes a lost submission without duplicate effects', async t => {
     const provider = require(path.join(fixture, 'lib/razorpay.js'));
-    const db = readStore();
+    const db = await readStore();
     db.orders.push({ id: 94, paymentMode: 'upi', total: 12, status: 'cancelled',
       refund: { amount: 12, status: 'review' } });
-    fs.writeFileSync(dataFile, JSON.stringify(db));
+    await writeFixture(db);
     const submit = () => post('/api/orders/94/refund', { action: 'sandbox', paymentReference: 'pay_94' });
-    const record = () => readStore().orders.at(-1).refund;
+    const record = async () => (await readStore()).orders.at(-1).refund;
     assert.equal((await submit()).status, 503);
     assert.equal((await post('/api/orders/94/refund', { action: 'record', amountPaise: 1200,
       paymentReference: 'PAY9', reference: 'ref1' })).status, 409);
@@ -331,7 +370,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
       if (url === 'payments/pay_94') return { ...payment, ...mismatch };
       if (url === 'refunds/rfnd_94') return providerRefund;
       assert.equal(url, 'payments/pay_94/refund');
-      assert.equal(key, record().key);
+      assert.equal(key, (await record()).key);
       assert.deepEqual(body, { amount: 1200, speed: 'normal' });
       if (++sends === 1) {
         entered();
@@ -343,24 +382,24 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     for (mismatch of [{ amount: 1 }, { notes: {} }, { currency: 'USD' }, { method: 'card' },
       { amount_refunded: 1 }, { captured: false }, { id: 'pay_95' }]) {
       assert.equal((await submit()).status, 409);
-      assert.equal(record().status, 'review');
+      assert.equal((await record()).status, 'review');
     }
     mismatch = {};
     const first = submit();
     await started;
     assert.equal((await submit()).status, 409);
-    const savedKey = record().key;
+    const savedKey = (await record()).key;
     release();
     assert.equal((await first).status, 502);
     assert.equal((await submit()).status, 200);
-    assert.equal(record().key, savedKey);
-    assert.equal(record().status, 'processing');
+    assert.equal((await record()).key, savedKey);
+    assert.equal((await record()).status, 'processing');
     providerRefund.payment_id = 'pay_95';
     assert.equal((await submit()).status, 409);
     providerRefund.payment_id = 'pay_94';
     providerRefund.status = 'processed';
     assert.equal((await submit()).status, 200);
-    assert.equal(record().status, 'refunded');
+    assert.equal((await record()).status, 'refunded');
     assert.equal((await submit()).status, 409);
     assert.equal(sends, 2);
   });

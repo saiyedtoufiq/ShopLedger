@@ -8,7 +8,7 @@ const lifetime = 8 * 3600000;
 const cookie = { httpOnly: true, sameSite: 'strict', secure: process.env.SHOPLEDGER_HTTPS === '1', path: '/' };
 const jar = 'shopledger_sid';
 
-router.use((req, res, next) => {
+async function identify(req, res, next) {
   res.set('Cache-Control', 'no-store');
   if (req.method === 'POST' && (!req.is('application/json') ||
       (req.get('Sec-Fetch-Site') && req.get('Sec-Fetch-Site') !== 'same-origin'))) {
@@ -18,18 +18,19 @@ router.use((req, res, next) => {
   req.sid = match && match[1];
   const session = sessions.get(req.sid);
   if (session && session.expiresAt > Date.now()) {
-    const account = staff.lookup(session.name);
+    const account = await staff.lookup(session.name);
     if (account && account.salt === session.salt && account.role === session.role) req.staff = session;
     if (req.staff && req.get('X-Desk-User') && req.get('X-Desk-User') !== session.name) {
       return res.status(401).json({ error: 'The active staff account changed. Sign in again.' });
     }
   }
   next();
-});
+}
+router.use((req, res, next) => identify(req, res, next).catch(next));
 
-function describe(req, res) {
+async function describe(req, res) {
   const { name, role, expiresAt } = req.staff;
-  const sandbox = require('../lib/razorpay').available(require('../lib/store').read());
+  const sandbox = require('../lib/razorpay').available(await require('../lib/store').read([]));
   res.json({ name, role, expiresAt, sandbox });
 }
 
@@ -51,7 +52,7 @@ router.post('/api/login', async (req, res, next) => {
     req.staff = { name: user.name, role: user.role, salt: user.salt, expiresAt: Date.now() + lifetime };
     sessions.set(token, req.staff);
     res.cookie(jar, token, { ...cookie, maxAge: lifetime });
-    describe(req, res);
+    await describe(req, res);
   } catch (err) { next(err); }
 });
 
@@ -64,7 +65,7 @@ router.use(['/api', '/orders'], (req, res, next) => {
   if (!req.staff) return res.status(401).json({ error: 'Staff sign-in required' });
   next();
 });
-router.get('/api/session', describe);
+router.get('/api/session', (req, res, next) => describe(req, res).catch(next));
 
 exports.allow = (...roles) => (req, res, next) => {
   if (!roles.includes(req.staff.role)) return res.status(403).json({ error: 'Insufficient staff permissions' });

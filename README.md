@@ -4,11 +4,11 @@ ShopLedger is an internal point-of-sale and ledger app for Corner Shop Kirana & 
 
 ## Run locally
 
-Use Node.js 22 and npm. From the repository root, replace USERNAME with your own account name and run these commands on first setup.
+Use Node.js 22.13 or later and npm. From the repository root run the following commands. For a new installation without staff accounts, run `node lib/staff.js USERNAME admin --first` before starting the server. Existing staff keep their credentials.
 
 ```sh
 npm install
-node lib/staff.js USERNAME admin
+npm run db:migrate
 npm start
 ```
 
@@ -19,11 +19,25 @@ $env:PORT = '3100'
 npm start
 ```
 
-The bundled `data/db.json` is the active data file. The app reads and writes this file directly. Use a disposable copy of the project for order, cancellation, and settlement testing. Run a single server process per data file and keep this version on a trusted machine or network. Sign-in is required for business data and printable invoices. Only administrators can export the store.
+## Storage
+
+SQLite is the default. The app loads .env from the project root. Copy .env.example to .env on a fresh checkout. Existing process variables take precedence. SQLite uses data/shopledger.sqlite and requires no database password. Keep .env and database backups private.
+
+The first startup or `npm run db:migrate` creates the tables and imports data/db.json and optional data/staff.json once. It checks the imported data and credentials inside the transaction. An existing initialized database stays authoritative. The JSON files remain as historical snapshots and subsequent edits to them have no effect.
+
+For MySQL, stop the app, back up SQLite and create an empty dedicated database and a user with schema and data permissions on that database. Set DB_CLIENT=mysql and fill MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER and MYSQL_PASSWORD in .env. Set MYSQL_SSL=true for a trusted TLS connection. Run the migration command, compare the counts, then start the app. The first MySQL import reads SQLITE_FILE if available and otherwise uses the legacy JSON files. The two databases do not synchronize.
+
+### Backup and recovery
+
+Stop all writers before copying SQLite. Save the database file with any journal and WAL companions in a protected directory. To restore, copy the backup to a fresh location, point SQLITE_FILE to that file, run the migration command and verify historical invoices, inventory, balances, staff access and ID counters before accepting sales. For MySQL use a consistent native backup and restore into a separate database before changing MYSQL_DATABASE. Admin exports omit staff hashes and cannot restore accounts.
+
+To roll back before new sales, restore the previous .env and database backup with the corresponding application version. If transactions have already been recorded, reconcile those transactions before switching back. Never delete the active database to rerun migration. Use a disposable copy for write tests.
+
+The Sequelize repositories in lib/repositories share one transaction per business operation. Single-record invoice lookups use the order primary key. Historical line items and pricing details stay attached to their original order. Sessions are local to the running server.
 
 ## Staff setup
 
-The local command prompts twice for a hidden password of 8 to 12 characters. Run it again with a different username and the role cashier, manager or admin to add another person. Running it for an existing username resets that password and role and invalidates prior sessions. Restrict filesystem access to the server operator. Keep data/staff.json private and separate from store exports. Use HTTPS behind a trusted proxy with SHOPLEDGER_HTTPS=1 for network use. Direct HTTP is for local testing.
+The local command prompts twice for a hidden password of 8 to 12 characters. Run it again with a different username and the role cashier, manager or admin to add another person. Running it for an existing username resets that password and role and invalidates prior sessions. Restrict filesystem access to the server operator. The staff table stores salted password hashes and is excluded from administrator exports. Use HTTPS behind a trusted proxy with SHOPLEDGER_HTTPS=1 for network use. Direct HTTP is for local testing.
 
 Cashiers can create and complete orders, view invoices, reports and accounts, and record settlements. Managers can also cancel orders and submit external refund evidence. An administrator other than the submitter must verify that evidence before approval. Set up two separate staff accounts for that workflow. Sessions expire after eight hours or a server restart.
 
@@ -46,13 +60,13 @@ Shop details, GST settings, and coupon definitions live in `config.js`. The page
 | --- | --- |
 | `server.js` | Express entry point, static files, API mounting, and the printable invoice route |
 | `routes/` | Product, order, customer, report, pricing preview, and export endpoints |
-| `lib/` | JSON persistence, inventory, orders, ledger, pricing, tax, coupons, dates, invoices, and reports |
+| `lib/` | Sequelize repositories, inventory, orders, ledger, pricing, tax, coupons, dates, invoices, and reports |
 | `public/` | HTML, CSS, and vanilla JavaScript served directly by Express |
-| `data/db.json` | Products, customers, orders, settlements, audit entries, and ID counters |
+| `data/shopledger.sqlite` | Default SQLite database |
 
 ## Development
 
-The browser assets require no build step. Run `node --check <file.js>` on changed JavaScript and use the relevant smoke checks in [AGENTS.md](AGENTS.md). The current `npm test` script is a placeholder that exits with an error.
+The browser assets require no build step. Run `node --check <file.js>` on changed JavaScript and use the relevant smoke checks in [AGENTS.md](AGENTS.md). Run `npm test` for disposable SQLite tests. For a separate local MySQL test instance set SHOPLEDGER_TEST_MYSQL=1, TEST_MYSQL_PORT, TEST_MYSQL_USER and TEST_MYSQL_PASSWORD. The suite creates and drops a randomly named test database.
 
 - [API reference](docs/API.md)
 - [Project review and known issues](docs/REVIEW.md)

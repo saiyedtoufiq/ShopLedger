@@ -1,19 +1,18 @@
 var express = require('express');
+var transaction = require('./transaction');
 var store = require('../lib/store');
 var ledger = require('../lib/ledger');
 
 var router = express.Router();
 
-router.get('/customers', function (req, res) {
-  var db = store.read();
-  res.json({
+router.get('/customers', transaction.route(['customers', 'settlements'], function (req, db) {
+  return { body: {
     customers: ledger.listCustomers(db),
     settlements: (db.settlements || []).slice(0, 25)
-  });
-});
+  } };
+}));
 
-router.post('/customers/:id/settle', function (req, res) {
-  var db = store.read();
+router.post('/customers/:id/settle', transaction.route(['customers', 'settlements', 'auditLog'], function (req, db) {
   var body = req.body || {};
 
   // Pass amount directly from request payload
@@ -26,7 +25,7 @@ router.post('/customers/:id/settle', function (req, res) {
   );
 
   if (!result.ok) {
-    return res.status(400).json({ error: result.error });
+    return { status: 400, body: { error: result.error } };
   }
 
   result.settlement.recordedBy = req.staff.name;
@@ -35,9 +34,8 @@ router.post('/customers/:id/settle', function (req, res) {
     'KHATA_SETTLEMENT',
     req.staff.name + ' / ' + result.customer.name + ' settled ₹' + body.amount + ' via ' + (body.mode || 'upi').toUpperCase()
   );
-  store.write(db);
 
-  res.status(201).json(result);
-});
+  return { status: 201, body: result };
+}));
 
 module.exports = router;

@@ -1,4 +1,22 @@
+const path = require('node:path');
+const fs = require('node:fs');
+const envFile = path.join(__dirname, '.env');
+if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+const env = process.env;
+
 module.exports = {
+  database: {
+    client: env.DB_CLIENT || 'sqlite',
+    storage: path.resolve(__dirname, env.SQLITE_FILE || 'data/shopledger.sqlite'),
+    mysql: {
+      host: env.MYSQL_HOST || '127.0.0.1',
+      port: Number(env.MYSQL_PORT || 3306),
+      database: env.MYSQL_DATABASE || 'shopledger',
+      username: env.MYSQL_USER || 'shopledger',
+      password: env.MYSQL_PASSWORD || '',
+      dialectOptions: env.MYSQL_SSL === 'true' ? { ssl: { rejectUnauthorized: true } } : {}
+    }
+  },
   port: process.env.PORT || 3000,
 
   shop: {

@@ -16,10 +16,10 @@ This review covers the Express entry point and routes, business logic, browser U
 
 - **Access control.** Staff sessions and server-side roles now protect business data. See the [staff setup](../README.md#staff-setup).
 - **Browser output.** Several views interpolate saved or user-entered values into `innerHTML`. Render these values as text using safe DOM APIs and validate values used in attributes. [Browser rendering](../public/js/app.js#L253)
-- **Persistence.** Each mutation rewrites the JSON file in place. An interrupted write can leave invalid JSON, and multiple processes using the same file can overwrite each other's changes. Use a single process per store and back up the file before testing or maintenance. [Store implementation](../lib/store.js#L17)
+- **Persistence.** See [storage and recovery](../README.md#storage) for the current SQLite and MySQL workflow.
 
 ## Verification
 
 JavaScript syntax checks and HTTP smoke checks passed on Node.js 22 with Express 4.22.3 and body-parser 1.20.9. The checks covered static asset delivery, catalog and report reads, pricing preview, khata checkout, printable invoice delivery, cancellation, and settlement in a temporary copy of the project. The checks confirmed the stock boundary, cancellation, settlement type, date sorting, and bundled reconciliation findings above. The UI was reviewed from source.
 
-Run `node --test` for the automated suite. The billing checks compare cart preview, persisted checkout, printable invoice, and GST reconciliation for the same sale in a disposable store. The `npm test` script is a placeholder. [Package manifest](../package.json)
+Run `node --test` for the automated suite. The billing checks compare cart preview, persisted checkout, printable invoice, and GST reconciliation for the same sale in a disposable store. The `npm test` script runs the suite. [Package manifest](../package.json)

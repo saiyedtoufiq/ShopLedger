@@ -3,8 +3,8 @@ var bodyParser = require('body-parser');
 var path = require('path');
 
 var config = require('./config');
+var transaction = require('./routes/transaction');
 var store = require('./lib/store');
-var orders = require('./lib/orders');
 var invoice = require('./lib/invoice');
 
 var productRoutes = require('./routes/products');
@@ -29,18 +29,23 @@ app.use('/api', customerRoutes);
 app.use('/api', reportRoutes);
 
 // Added Nov 2021 (Neha): Printable HTML invoice view for the accountant
-app.get('/orders/:id/invoice', function (req, res) {
-  var db = store.read();
-  var o = orders.get(db, req.params.id);
-  if (!o) return res.status(404).send('Order not found');
-  res.send(invoice.render(o));
-});
+app.get('/orders/:id/invoice', transaction.orderRoute(order => ({ html: invoice.render(order) })));
 
 // app.get('/api/orders/:id/pdf', function (req, res) { ... });  // never finished
 
+app.use(function (err, req, res, next) {
+  if (res.headersSent) return next(err);
+  console.error('Request failed:', err.name, err.original?.code || '');
+  res.status(err.status || 500).json({ error: 'Request failed. Check server logs and retry.' });
+});
+
 if (require.main === module) {
-  app.listen(config.port, function () {
+  store.ready().then(() => app.listen(config.port, function () {
     console.log('ShopLedger listening on http://localhost:' + config.port);
+  })).catch(async err => {
+    console.error('Database initialization failed:', err.name, err.original?.code || 'Check database settings and migration source');
+    process.exitCode = 1;
+    await store.close();
   });
 }
 

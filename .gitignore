@@ -5,3 +5,7 @@ data/*.tmp.json
 data/staff.json*
 .env
 .env.*
+
+!.env.example
+data/*.sqlite*
+data/backups/

@@ -1,13 +1,12 @@
 var express = require('express');
-var store = require('../lib/store');
+var transaction = require('./transaction');
 var inventory = require('../lib/inventory');
 var tax = require('../lib/tax');
 var coupons = require('../lib/coupons');
 
 var router = express.Router();
 
-router.get('/products', function (req, res) {
-  var db = store.read();
+router.get('/products', transaction.route(['products'], function (req, db) {
   var category = req.query.category;
   var search = (req.query.search || '').toLowerCase().trim();
 
@@ -43,8 +42,8 @@ router.get('/products', function (req, res) {
     });
   }
 
-  res.json(list);
-});
+  return { body: list };
+}));
 
 router.get('/coupons', function (req, res) {
   res.json(coupons.listActive());

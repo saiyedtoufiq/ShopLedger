@@ -106,13 +106,13 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
     - [ ] Record who performed stock adjustments, cancellations, refunds, settlements, and exports, with timestamps and reasons where applicable.
     - [ ] Add an activity view filterable by date, actor, action, or record. Verify allowed and denied actions for each role.
 
-- [ ] **Module 9. SQLite, migration, and recovery**
-  - [ ] **Transactional storage**
-    - [ ] Move orders, inventory, customers, settlements, payments, refunds, and audit records to SQLite.
-    - [ ] Group related updates in transactions and enforce unique order and payment references. Verify concurrent writes and interrupted operations.
-  - [ ] **JSON import and backups**
-    - [ ] Import existing collections, relationships, historical billing details, and ID counters. Verify record counts, balances, and stock against the source before switching over.
-    - [ ] Document backup, restore, and migration rollback. Restore a test backup and verify historical invoices, balances, quantities, and the next generated IDs.
+- [x] **Module 9. SQLite, migration, and recovery**
+  - [x] **Transactional storage**
+    - [x] Move orders, inventory, customers, settlements, payments, refunds, and audit records to SQLite.
+    - [x] Group related updates in transactions and enforce unique order and payment references. Verify concurrent writes and interrupted operations.
+  - [x] **JSON import and backups**
+    - [x] Import existing collections, relationships, historical billing details, and ID counters. Verify record counts, balances, and stock against the source before switching over.
+    - [x] Document backup, restore, and migration rollback. Restore a test backup and verify historical invoices, balances, quantities, and the next generated IDs.
 
 - [ ] **Module 10. Regression tests and rollout**
   - [ ] **Automated and manual verification**
