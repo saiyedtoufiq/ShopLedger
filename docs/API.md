@@ -10,7 +10,7 @@ The API is served by the same Express app as the browser UI. Send JSON request b
 | `GET /api/coupons` | | Array of active coupon definitions |
 | `POST /api/pricing/preview` | `items` array of `{ "id": 1, "qty": 2 }` objects and optional `coupon` | `{ totals, couponStatus }`, including per-line figures and the CGST/SGST split |
 
-The preview returns `400` for unknown products or invalid quantities. An invalid coupon appears in `couponStatus`, and the returned totals exclude its discount. Checkout validates stock and rejects invalid coupons.
+The preview returns `400` for unknown products or invalid quantities. Preview and checkout return `409` when the combined quantity for a product exceeds its sellable stock. An invalid coupon appears in `couponStatus`, and the returned totals exclude its discount. Checkout rejects invalid coupons.
 
 Preview and checkout round each line's gross amount to the nearest paisa, then check coupon eligibility against the sum. They allocate the capped discount proportionally across lines. Any leftover paise go to the largest fractional shares, with ties resolved in cart order. GST is calculated and rounded per line on the discounted amount using the product's HSN rate or explicit rate. CGST and SGST sum to total GST, with CGST receiving the extra paisa when the order GST is odd.
 

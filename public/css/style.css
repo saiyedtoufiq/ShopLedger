@@ -460,7 +460,12 @@ body {
   cursor: pointer;
 }
 
-.qty-btn:hover {
+.qty-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.qty-btn:enabled:hover {
   background: #e2e8f0;
 }
 
@@ -577,6 +582,26 @@ body {
   font-size: 12px;
   padding: 4px 0;
   border-bottom: 1px dashed #e2e8f0;
+}
+
+.remove-item {
+  display: block;
+  margin-left: auto;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: #b91c1c;
+  font: inherit;
+  cursor: pointer;
+}
+
+.remove-item:enabled:hover {
+  text-decoration: underline;
+}
+
+.remove-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .cart-totals {

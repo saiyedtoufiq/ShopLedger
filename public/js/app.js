@@ -85,6 +85,15 @@ function loadDashboardSummary() {
   });
 }
 
+function stockBadge(sellable, selected) {
+  var remaining = sellable - selected;
+  var state = remaining <= 0 ? 'out' : remaining <= 2 ? 'low' : 'in';
+  var label = selected ? remaining + ' left after cart' :
+    sellable <= 0 ? 'Out of Stock (0)' :
+    sellable <= 2 ? sellable + ' Left (Low)' : sellable + ' Available';
+  return '<span class="stock-pill ' + state + '">' + label + '</span>';
+}
+
 function renderCatalogTable() {
   var search = (document.getElementById('pos-search').value || '').toLowerCase().trim();
   var html = '';
@@ -101,30 +110,22 @@ function renderCatalogTable() {
     }
 
     var sellable = p.sellable != null ? p.sellable : p.stock;
-    var stockBadge = '';
-    if (sellable <= 0) {
-      stockBadge = '<span class="stock-pill out">Out of Stock (0)</span>';
-    } else if (sellable <= 2) {
-      stockBadge = '<span class="stock-pill low">' + sellable + ' Left (Low)</span>';
-    } else {
-      stockBadge = '<span class="stock-pill in">' + sellable + ' Available</span>';
-    }
 
     var reservedNote = p.reserved ? '<div class="prod-cat">Physical: ' + p.stock + ' · Reserved: ' + p.reserved + '</div>' : '';
     var curQty = cartQuantities[p.id] || 0;
-    var disabled = pendingCheckout ? ' disabled' : '';
+    var disabled = pendingCheckout || !sellable ? ' disabled' : '';
 
     html += '<tr>' +
       '<td><div><span class="sku-code">' + p.sku + '</span><span class="prod-name">' + p.name + '</span></div>' +
       '<div class="prod-cat">' + p.category + ' · per ' + (p.unit || 'unit') + '</div></td>' +
       '<td><span class="hsn-badge">HSN ' + p.hsn + '</span><span class="gst-badge">' + p.gstPercent + '% GST</span></td>' +
       '<td class="r"><strong>' + fmtMoney(p.price) + '</strong></td>' +
-      '<td class="r">' + stockBadge + reservedNote + '</td>' +
+      '<td class="r"><span id="stock-' + p.id + '">' + stockBadge(sellable, curQty) + '</span>' + reservedNote + '</td>' +
       '<td class="c">' +
       '<div class="qty-stepper">' +
-      '<button type="button" class="qty-btn"' + disabled + ' onclick="stepQty(' + p.id + ', -1)">-</button>' +
-      '<input type="number" min="0" value="' + curQty + '" id="qty-' + p.id + '"' + disabled + ' onchange="onQtyInput(' + p.id + ', this.value)">' +
-      '<button type="button" class="qty-btn"' + disabled + ' onclick="stepQty(' + p.id + ', 1)">+</button>' +
+      '<button type="button" class="qty-btn"' + (pendingCheckout || !curQty ? ' disabled' : '') + ' onclick="stepQty(' + p.id + ', -1)">-</button>' +
+      '<input type="number" min="0" max="' + sellable + '" step="1" value="' + curQty + '" id="qty-' + p.id + '"' + disabled + ' oninput="onQtyInput(' + p.id + ', this.value)" onblur="this.value = cartQuantities[' + p.id + '] || 0">' +
+      '<button type="button" class="qty-btn"' + (pendingCheckout || curQty >= sellable ? ' disabled' : '') + ' onclick="stepQty(' + p.id + ', 1)">+</button>' +
       '</div>' +
       '</td>' +
       '</tr>';
@@ -138,21 +139,26 @@ function renderCatalogTable() {
 }
 
 window.stepQty = function (productId, delta) {
-  if (pendingCheckout) return;
-  var current = parseInt(cartQuantities[productId] || 0, 10);
-  var next = Math.max(0, current + delta);
-  cartQuantities[productId] = next;
-  var input = document.getElementById('qty-' + productId);
-  if (input) input.value = next;
-  updateCartPreview();
+  window.onQtyInput(productId, (cartQuantities[productId] || 0) + delta);
 };
 
 window.onQtyInput = function (productId, rawVal) {
   if (pendingCheckout) return;
-  var val = parseInt(rawVal, 10);
-  if (isNaN(val) || val < 0) val = 0;
-  cartQuantities[productId] = val;
-  document.getElementById('qty-' + productId).value = val;
+  var product = allProducts.find(function (p) { return p.id === productId; });
+  if (!product) return;
+  var limit = product.sellable != null ? product.sellable : product.stock;
+  var val = Math.min(limit, Math.max(0, Math.floor(Number(rawVal) || 0)));
+  var input = document.getElementById('qty-' + productId);
+  if (input) {
+    if (rawVal !== '') input.value = val;
+    input.previousElementSibling.disabled = val === 0;
+    input.nextElementSibling.disabled = val >= limit;
+  }
+  if (val === (cartQuantities[productId] || 0)) return;
+  if (val) cartQuantities[productId] = val;
+  else delete cartQuantities[productId];
+  var badge = document.getElementById('stock-' + productId);
+  if (badge) badge.innerHTML = stockBadge(limit, val);
   updateCartPreview();
 };
 
@@ -215,6 +221,7 @@ function updateCartPreview() {
       feedbackEl.className = 'field-hint err';
       feedbackEl.textContent = (res && res.error) || 'Could not load the cart preview.';
       retryButton.hidden = false;
+      if (status === 409 && !pendingCheckout) loadProducts();
       return;
     }
     var t = res.totals;
@@ -245,18 +252,34 @@ function renderCartItems(listEl, items, lines) {
     var gross = lines ? fmtMoney(lines[index].gross) : '—';
     return '<div class="cart-mini-item">' +
       '<div><span>' + item.name + ' &times; ' + item.qty + '</span>' +
-      '<div class="prod-cat">' + item.sellable + ' available</div></div>' +
-      '<strong>' + gross + '</strong></div>';
+      '<div class="prod-cat">' + (item.sellable - item.qty) + ' left after cart</div></div>' +
+      '<div class="r"><strong>' + gross + '</strong>' +
+      '<button type="button" class="remove-item"' + (pendingCheckout ? ' disabled' : '') +
+      ' onclick="onQtyInput(' + item.id + ', 0)">Remove</button></div></div>';
   }).join('');
 }
 
 function loadProducts() {
   get('/api/products', function (data) {
     if (!data) return;
+    var previous = getSelectedCartItems();
     allProducts = data;
+    if (previous.length && !pendingCheckout) {
+      var adjusted = {};
+      data.forEach(function (p) {
+        var limit = p.sellable != null ? p.sellable : p.stock;
+        if (cartQuantities[p.id]) adjusted[p.id] = Math.min(cartQuantities[p.id], limit);
+      });
+      cartQuantities = adjusted;
+      if (previous.some(function (item) { return adjusted[item.id] !== item.qty; })) {
+        var msg = document.getElementById('msg');
+        msg.className = 'err';
+        msg.textContent = 'Stock changed. Quantities were reduced to available stock. Review the cart before placing the order.';
+      }
+      updateCartPreview();
+    }
     renderCatalogTable();
     renderInventoryAuditTable();
-    if (getSelectedCartItems().length) updateCartPreview();
   });
 }
 
@@ -549,6 +572,9 @@ document.getElementById('clear-cart').onclick = function () {
 
 function renderCheckoutControls() {
   var locked = Boolean(pendingCheckout);
+  document.querySelectorAll('.remove-item').forEach(function (button) {
+    button.disabled = locked;
+  });
   ['clear-cart', 'customer-select', 'customer', 'payment-mode', 'order-status', 'coupon'].forEach(function (id) {
     document.getElementById(id).disabled = locked;
   });

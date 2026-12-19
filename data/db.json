@@ -1,5 +1,5 @@
 {
-  "nextOrderId": 1009,
+  "nextOrderId": 1010,
   "nextSettlementId": 505,
   "products": [
     {
@@ -449,6 +449,45 @@
       "discount": 0,
       "tax": 90,
       "total": 590
+    },
+    {
+      "id": 1009,
+      "date": "19/12/2026",
+      "customer": "Meera Joshi",
+      "customerId": 1,
+      "paymentMode": "cash",
+      "status": "cancelled",
+      "pricingVersion": 1,
+      "items": [
+        {
+          "id": 1,
+          "sku": "GRN-001",
+          "name": "Indrayani Basmati Rice 5kg",
+          "description": "Indrayani Basmati Rice 5kg",
+          "hsn": "1006",
+          "price": 640,
+          "qty": 1,
+          "gstRate": 0.05,
+          "gstPercent": 5,
+          "gross": 640,
+          "discount": 0,
+          "taxable": 640,
+          "tax": 32,
+          "cgst": 16,
+          "sgst": 16,
+          "net": 672
+        }
+      ],
+      "coupon": "",
+      "subtotal": 640,
+      "discount": 0,
+      "taxable": 640,
+      "tax": 32,
+      "cgst": 16,
+      "sgst": 16,
+      "total": 672,
+      "cancelledAt": "19/12/2026",
+      "cancelReason": "Cancelled from Order Register"
     }
   ],
   "settlements": [
@@ -491,6 +530,16 @@
   ],
   "auditLog": [
     {
+      "ts": "2026-12-19T04:20:50.461Z",
+      "action": "ORDER_CANCELLED",
+      "details": "Order #1009 cancelled"
+    },
+    {
+      "ts": "2026-12-19T04:18:43.796Z",
+      "action": "ORDER_CREATED",
+      "details": "Order #1009 (Meera Joshi) ₹672.00"
+    },
+    {
       "ts": "2022-03-15T14:22:10.000Z",
       "action": "ORDER_CREATED",
       "details": "Order #1008 (Walk-in) ₹590.00"
@@ -510,5 +559,47 @@
       "action": "KHATA_SETTLEMENT",
       "details": "Meera Joshi settled ₹500 via CASH"
     }
-  ]
+  ],
+  "checkoutRequests": {
+    "checkout:c3f70aa8232001eee16e3a1bfc99ee34": {
+      "fingerprint": "81ae77df3fb5c49842f40380e434c974a0001fa538c7fc6bd3988fdb8c27d8fd",
+      "order": {
+        "id": 1009,
+        "date": "19/12/2026",
+        "customer": "Meera Joshi",
+        "customerId": 1,
+        "paymentMode": "cash",
+        "status": "completed",
+        "pricingVersion": 1,
+        "items": [
+          {
+            "id": 1,
+            "sku": "GRN-001",
+            "name": "Indrayani Basmati Rice 5kg",
+            "description": "Indrayani Basmati Rice 5kg",
+            "hsn": "1006",
+            "price": 640,
+            "qty": 1,
+            "gstRate": 0.05,
+            "gstPercent": 5,
+            "gross": 640,
+            "discount": 0,
+            "taxable": 640,
+            "tax": 32,
+            "cgst": 16,
+            "sgst": 16,
+            "net": 672
+          }
+        ],
+        "coupon": "",
+        "subtotal": 640,
+        "discount": 0,
+        "taxable": 640,
+        "tax": 32,
+        "cgst": 16,
+        "sgst": 16,
+        "total": 672
+      }
+    }
+  }
 }

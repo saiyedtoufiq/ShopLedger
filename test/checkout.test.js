@@ -76,9 +76,11 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal(invalid.status, 400);
     assert.ok((await invalid.json()).error);
   }
-  const overStock = await post('/api/orders', { ...sale, items: [sale.items[0], sale.items[0]] });
-  assert.equal(overStock.status, 409);
-  await overStock.json();
+  for (const url of ['/api/orders', '/api/pricing/preview']) {
+    const overStock = await post(url, { ...sale, items: [sale.items[0], sale.items[0]] });
+    assert.equal(overStock.status, 409);
+    assert.match((await overStock.json()).error, /Sample Rice/);
+  }
   assert.deepEqual(readStore(), initial);
 
   const preview = await post('/api/pricing/preview', sale).then(response => response.json());

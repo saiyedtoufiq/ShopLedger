@@ -3,6 +3,7 @@ var config = require('../config');
 var store = require('../lib/store');
 var reports = require('../lib/reports');
 var pricing = require('../lib/pricing');
+var inventory = require('../lib/inventory');
 
 var router = express.Router();
 
@@ -26,6 +27,8 @@ router.post('/pricing/preview', function (req, res) {
   var body = req.body || {};
   var result = pricing.resolveItems(db.products, body.items === undefined ? [] : body.items);
   if (result.error) return res.status(400).json({ error: result.error });
+  var stock = inventory.check(db.products, result.items);
+  if (!stock.ok) return res.status(409).json({ error: stock.msg });
   res.json(pricing.priceCart(result.items, body.coupon));
 });
 

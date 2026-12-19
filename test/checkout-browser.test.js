@@ -57,6 +57,23 @@ test('POS ignores stale previews and retries the same bill after a lost response
     assert.match(catalog.innerHTML, /Sample Rice/);
   }
 
+  assert.match(catalog.innerHTML, /max="6"/);
+  const quantity = { previousElementSibling: {}, nextElementSibling: {} };
+  elements.set('qty-1', quantity);
+  elements.set('stock-1', {});
+  context.window.onQtyInput(1, '99');
+  assert.equal(quantity.value, 6);
+  assert.equal(quantity.nextElementSibling.disabled, true);
+  assert.equal(JSON.parse(requests.at(-1).body).items[0].qty, 6);
+  const count = requests.length;
+  context.window.stepQty(1, 1);
+  assert.equal(requests.length, count);
+  context.window.stepQty(1, -1);
+  assert.equal(quantity.nextElementSibling.disabled, false);
+  context.window.onQtyInput(1, '-2');
+  assert.equal(quantity.value, 0);
+  assert.equal(quantity.previousElementSibling.disabled, true);
+
   context.window.stepQty(1, 1);
   const stalePreview = requests.at(-1);
   context.window.stepQty(1, 1);
@@ -67,7 +84,8 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(element('preview-total').textContent, '₹21.00');
   assert.equal(element('preview-cgst').textContent, '₹0.51');
   assert.equal(element('preview-sgst').textContent, '₹0.50');
-  assert.match(element('cart-items-list').innerHTML, /6 available/);
+  assert.match(element('cart-items-list').innerHTML, /4 left after cart/);
+  assert.match(element('stock-1').innerHTML, /4 left after cart/);
   assert.match(element('cart-items-list').innerHTML, /₹19\.99/);
 
   element('coupon').oninput();
@@ -110,6 +128,20 @@ test('POS ignores stale previews and retries the same bill after a lost response
   previewBeforeClear.respond(200, { totals: { total: 10.5 } });
   assert.equal(element('preview-total').textContent, '₹0.00');
 
+  context.allProducts.push({ ...context.allProducts[0], id: 2, name: 'Sample Tea' });
+  context.window.stepQty(1, 2);
+  context.window.stepQty(2, 1);
+  const beforeRemoval = requests.at(-1);
+  assert.match(element('cart-items-list').innerHTML, /onclick="onQtyInput\(1, 0\)">Remove/);
+  context.window.onQtyInput(1, 0);
+  assert.equal(quantity.value, 0);
+  assert.match(element('stock-1').innerHTML, /6 Available/);
+  assert.deepEqual(JSON.parse(requests.at(-1).body).items, [{ id: 2, qty: 1 }]);
+  beforeRemoval.respond(200, { totals: { total: 30 } });
+  assert.doesNotMatch(element('cart-items-list').innerHTML, /Sample Rice/);
+  context.window.onQtyInput(2, 0);
+  assert.equal(element('preview-total').textContent, '₹0.00');
+
   context.window.stepQty(1, 1);
   place.onclick();
   const rejected = requests.at(-1);
@@ -119,4 +151,14 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(element('customer-select').disabled, false);
   place.onclick();
   assert.notEqual(requests.at(-1).headers['Idempotency-Key'], rejected.headers['Idempotency-Key']);
+  requests.at(-1).respond(409, { error: 'Stock changed' });
+  assert.equal(requests.at(-1).url, '/api/products');
+  requests.at(-1).respond(200, [
+    { ...context.allProducts[0], stock: 2, reserved: 2, sellable: 0 }
+  ]);
+  assert.match(catalog.innerHTML, /max="0"[^>]*disabled/);
+  assert.match(element('msg').textContent, /Review the cart/);
+  assert.equal(element('preview-total').textContent, '₹0.00');
+  context.window.stepQty(1, 1);
+  assert.equal(quantity.value, 0);
 });
