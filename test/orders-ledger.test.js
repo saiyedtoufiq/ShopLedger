@@ -116,3 +116,42 @@ test('settlements normalize numeric input and reject invalid amounts without mut
     assert.deepEqual(db, before);
   }
 });
+
+const statement = require('../lib/statement');
+
+test('statement uses Indian completion and reversal days and excludes unbilled reservations', () => {
+  const customer = { id: 1, openingBalance: 100, totalBilled: 25, totalSettled: 5 };
+  const base = { customerId: 1, paymentMode: 'khata', total: 25, date: '30/12/2024' };
+  const db = {
+    orders: [
+      { ...base, id: 1, status: 'pending' },
+      { ...base, id: 2, status: 'cancelled', expiresAt: '2025-01-01T10:00:00Z' },
+      { ...base, id: 3, status: 'cancelled', expiresAt: '2025-01-01T10:00:00Z',
+        completedAt: '2024-12-31T18:30:00Z', cancelledAt: '2025-01-31T18:30:00Z' },
+      { ...base, id: 4, status: 'expired', expiresAt: '2025-01-01T10:00:00Z' },
+      { ...base, id: 5, customerId: 2 }, { ...base, id: 6, paymentMode: 'cash' }
+    ],
+    settlements: [{ customerId: 1, id: 10, date: '31/01/2025', amount: 5 }]
+  };
+  const january = statement.build(db, customer, { from: '2025-01-01', to: '2025-01-31' });
+  assert.equal(january.openingBalance, 125);
+  assert.equal(january.unitemizedBalance, 0);
+  assert.deepEqual(january.entries.map(e => [e.date, e.type, e.balance]),
+    [['2025-01-01', 'Sale', 150], ['2025-01-31', 'Settlement', 145]]);
+  const february = statement.build(db, customer, { from: '2025-02-01' });
+  assert.equal(february.openingBalance, january.closingBalance);
+  assert.equal(february.reversals, 25);
+  assert.equal(february.closingBalance, 120);
+  assert.equal(february.closingBalance, ledger.listCustomers({ customers: [customer] })[0].balance);
+});
+
+test('unitemized legacy amounts are disclosed without inventing a payment date', () => {
+  const customer = { id: 1, name: 'Sample', openingBalance: 75, totalSettled: 10 };
+  const s = statement.build({ orders: [], settlements: [] }, customer);
+  assert.equal(s.unitemizedBalance, -10);
+  assert.equal(s.openingBalance, 65);
+  assert.equal(s.closingBalance, 65);
+  assert.deepEqual(s.entries, []);
+  assert.match(statement.print(s), /Unitemized balance/);
+  assert.match(statement.csv(s), /Unitemized balance/);
+});

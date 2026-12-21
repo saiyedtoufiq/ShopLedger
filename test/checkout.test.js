@@ -109,6 +109,8 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   await staff.setAccount('Reviewer', 'admin', password);
   assert.equal((await post('/api/login', { name: 'Clerk', password: 'bad' })).status, 401);
   await login('Till');
+  assert.equal((await post('/api/customers', { name: 'Sample' })).status, 403);
+  assert.equal((await post('/api/products', {})).status, 403);
   assert.equal((await post('/api/orders/1/cancel', { staff: 'Reviewer', reason: 'X' })).status, 403);
   assert.equal((await post('/api/orders/1/refund', {})).status, 403);
   assert.equal((await request('/api/admin/export')).status, 403);
@@ -431,6 +433,125 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.equal(result.status, 'pending');
   });
 
+  let savedProductId, savedHistory;
+  await t.test('catalog, concurrent checkout and inventory history survive reopening', async () => {
+    const url = '/api/products';
+    const product = { sku: 'BOX-1', name: 'Sample box', category: 'Packaging', price: 10.25,
+      hsn: '0902', openingQuantity: 2, reorderLevel: 0 };
+    for (const invalid of [{ sku: ' ' }, { name: '' }, { category: ' ' }, { hsn: 'xyz' },
+      { price: 0 }, { price: 1.001 }, { openingQuantity: -1 }, { reorderLevel: 0.5 }]) {
+      assert.equal((await post(url, { ...product, ...invalid })).status, 400);
+    }
+    const created = await post(url, product);
+    assert.equal(created.status, 201);
+    const { id } = await created.json();
+    const base = url + '/' + id;
+    assert.equal((await post(url, { ...product, sku: ' box-1 ' })).status, 409);
+    const move = (type, qty, orderId) => post(base + '/movements',
+      { type, qty, orderId, date: '2026-01-01', reason: 'Test stock', reference: 'REF-1' });
+    assert.equal((await move('receipt', 4)).status, 200);
+    assert.equal((await move('damage', 7)).status, 409);
+    assert.equal((await move('damage', 1)).status, 200);
+    assert.equal((await move('count', 4)).status, 200);
+    const sale = { items: [{ id, qty: 1 }, { id, qty: 3 }] };
+    assert.equal((await post('/api/orders', { items: [...sale.items, { id, qty: 1 }] })).status, 409);
+    const preview = await (await post('/api/pricing/preview', sale)).json();
+    const attempts = await Promise.all([post('/api/orders', sale), post('/api/orders', sale)]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [201, 409]);
+    const order = await attempts.find(r => r.ok).json();
+    assert.equal(order.items.length, 1);
+    assert.equal(order.items[0].qty, 4);
+    assert.equal(order.total, preview.totals.total);
+    const catalog = async () => (await (await request(url)).json()).find(p => p.id === id);
+    assert.equal((await catalog()).lowStock, true);
+    assert.equal((await post(base + '/edit', { name: 'Changed', price: 30 })).status, 200);
+    assert.equal((await move('return', 1, order.id)).status, 200);
+    assert.equal((await move('return', 4, order.id)).status, 409);
+    assert.equal((await catalog()).lowStock, false);
+    assert.equal((await post(base + '/archive', {})).status, 200);
+    assert.equal(await catalog(), undefined);
+    for (const path of ['/api/orders', '/api/pricing/preview']) {
+      assert.equal((await post(path, { items: [{ id, qty: 1 }] })).status, 400);
+    }
+    const original = '/api/orders/' + order.id;
+    assert.deepEqual((await (await request(original)).json()).items, order.items);
+    assert.equal((await post(original + '/cancel', { reason: 'Duplicate' })).status, 200);
+    const history = await (await request(base + '/movements')).json();
+    assert.deepEqual(history.movements.map(m => m.delta), [2, 4, -1, -1, -4, 1, 3]);
+    assert.equal(history.stock, 4);
+    savedProductId = id;
+    savedHistory = history;
+  });
+
+  let accountId;
+  await t.test('khata payments, retries, account history and statement exports agree', async () => {
+    const url = '/api/customers';
+    const created = await post(url, { name: 'Sample buyer', openingBalance: '100.50', creditLimit: 5000 });
+    assert.equal(created.status, 201);
+    accountId = (await created.json()).id;
+    const base = url + '/' + accountId;
+    const settle = base + '/settle';
+    const statement = base + '/statement';
+    for (const amount of [0, '-1', '0.001', '1e1', true, [], ' ', Infinity]) {
+      assert.equal((await post(settle, { amount })).status, 400);
+    }
+    for (const fields of [{ mode: 'card' }, { date: '2024-02-30' }, { note: [] }, { reference: 1 }]) {
+      assert.equal((await post(settle, { amount: 1, ...fields })).status, 400);
+    }
+    assert.equal((await post(settle, { amount: 100.51 })).status, 409);
+    const payment = { amount: '20.25', mode: 'upi', date: '2023-12-31', reference: 'UPI-1', note: 'Part payment' };
+    const paid = await Promise.all([1, 2].map(async () => (await post(settle, payment, 'pay-1')).json()));
+    assert.equal(paid[0].settlement.id, paid[1].settlement.id);
+    assert.equal(paid[0].customer.balance, 80.25);
+    assert.equal((await post(settle, { ...payment, amount: 2 }, 'pay-1')).status, 409);
+    assert.equal((await post(settle, payment)).status, 409);
+    const bill = { customerId: accountId, paymentMode: 'khata', items: [{ id: 2, qty: 1 }], status: 'pending' };
+    const pending = await (await post('/api/orders', bill, 'khata-hold')).json();
+    const action = '/api/orders/' + pending.id;
+    const read = async (query = '') => (await request(statement + query)).json();
+    assert.equal((await read()).sales, 0);
+    assert.equal((await post(action + '/complete', {})).status, 200);
+    assert.equal((await post(action + '/complete', {})).status, 409);
+    assert.equal((await read()).sales, pending.total);
+    assert.equal((await post(base + '/edit', { balance: 0 })).status, 400);
+    assert.equal((await post(base + '/edit', { name: 'Renamed buyer' })).status, 200);
+    assert.equal((await post(base + '/archive', {})).status, 200);
+    assert.equal((await post('/api/orders', bill)).status, 400);
+    assert.equal((await (await request(action)).json()).customer, 'Sample buyer');
+    assert.equal((await post(action + '/cancel', audit)).status, 200);
+    assert.equal((await post(action + '/cancel', audit)).status, 409);
+    assert.equal((await post(settle, { amount: 30, mode: 'neft', reference: 'Bank-1', date: '2024-01-01' })).status, 201);
+    assert.equal((await post(settle, { amount: '0.25', mode: 'cash', note: '=test', reference: 'Receipt-1' })).status, 201);
+    const report = await read();
+    assert.equal(report.archived, true);
+    assert.equal(report.unitemizedBalance, 0);
+    assert.equal(report.openingBalance, 100.5);
+    assert.equal(report.sales, pending.total);
+    assert.equal(report.reversals, pending.total);
+    assert.equal(report.settlements, 50.5);
+    assert.equal(report.closingBalance, 50);
+    assert.equal(report.entries.length, 5);
+    let running = 10050;
+    for (const e of report.entries) {
+      running += Math.round(e.amount * 100);
+      assert.equal(e.balance, running / 100);
+    }
+    const period = await read('?from=2024-01-01&to=2024-01-01');
+    assert.equal(period.openingBalance, 80.25);
+    assert.equal(period.closingBalance, 50.25);
+    assert.equal(period.entries.length, 1);
+    assert.equal((await request(statement + '?from=2024-01-01&to=2023-12-31')).status, 400);
+    const print = await (await request(statement + '?format=print')).text();
+    assert.match(print, /Closing balance.*50.00/);
+    assert.match(print, /UPI-1/);
+    const csv = await request(statement + '?format=csv');
+    assert.match(csv.headers.get('content-disposition'), /attachment/);
+    const text = await csv.text();
+    assert.match(text, /Closing balance.*50.00/);
+    assert.match(text, /'=test/);
+    assert.match(text, /Bank-1/);
+  });
+
   await t.test('credential rotation and expiry invalidate existing sessions', async t => {
     await staff.setAccount('Reviewer', 'cashier', password);
     assert.equal((await request('/api/session')).status, 401);
@@ -438,5 +559,22 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     const now = Date.now();
     t.mock.method(Date, 'now', () => now + 9 * 3600000);
     assert.equal((await request('/api/session')).status, 401);
+  });
+  await t.test('stock and history persist across a store restart', async () => {
+    await close();
+    await store.close();
+    const moduleFile = path.join(fixture, 'lib/store.js');
+    delete require.cache[moduleFile];
+    store = require(moduleFile);
+    const restarted = await store.read();
+    const account = restarted.customers.find(c => c.id === accountId);
+    assert.equal(account.balance, 50);
+    assert.equal(account.totalSettled, 50.5);
+    assert.equal(restarted.settlements.filter(s => s.customerId === accountId).length, 3);
+    assert.equal(restarted.settlements.find(s => s.requestKey === 'pay-1').customerName, 'Sample buyer');
+    const saved = restarted.products.find(p => p.id === savedProductId);
+    assert.equal(saved.stock, 4);
+    assert.equal(saved.archived, true);
+    assert.deepEqual(saved.movements, savedHistory.movements);
   });
 });

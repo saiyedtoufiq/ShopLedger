@@ -844,3 +844,20 @@ body {
 #signin-error { color: #b91c1c; }
 #signout { cursor: pointer; }
 .topbar-meta { flex-wrap: wrap; }
+
+#catalog-dialog { margin:auto; width:min(620px,94vw); padding:24px; border:0; border-radius:16px; color:#183047; }
+#catalog-dialog::backdrop { background:#10243b80; }
+#catalog-dialog h2 { font-size:18px; margin-bottom:12px; }
+#catalog-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:14px; align-items:end; margin:18px 0; }
+#catalog-form input, #catalog-form select { display:block; width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; margin-top:4px; }
+#movement-history p { border-top:1px solid #e2e8f0; padding:10px 0; overflow-wrap:anywhere; }
+#add-product[hidden] { display:none; }
+
+.khata-dialog { margin:auto; width:min(600px,94vw); padding:24px; border:0; border-radius:16px; color:#183047; }
+.khata-dialog::backdrop { background:#10243b80; }
+.khata-dialog > button { float:right; }
+.khata-dialog form { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; align-items:end; margin:22px 0; }
+.khata-dialog input, .khata-dialog select { display:block; width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; margin-top:4px; }
+#statement-dialog { width:min(920px,94vw); }
+#statement-content p, #khata-msg:not(:empty), #new-customer { margin:12px 16px; }
+#statement-content .prod-cat { white-space:normal; overflow-wrap:anywhere; }

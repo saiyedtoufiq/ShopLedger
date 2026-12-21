@@ -99,10 +99,6 @@
 
           <div class="category-pills" id="pos-categories">
             <button type="button" class="cat-pill active" data-cat="all">All Items</button>
-            <button type="button" class="cat-pill" data-cat="Staples & Grains">Staples &amp; Grains</button>
-            <button type="button" class="cat-pill" data-cat="Oils & Spices">Oils &amp; Spices</button>
-            <button type="button" class="cat-pill" data-cat="Dairy & Ghee">Dairy &amp; Ghee</button>
-            <button type="button" class="cat-pill" data-cat="Beverages & Packaged">Beverages &amp; Packaged</button>
           </div>
 
           <div class="table-wrap">
@@ -293,11 +289,12 @@
           <div class="panel-header">
             <div>
               <h2 class="panel-title">Customer Khata (Credit Accounts)</h2>
-              <p class="panel-desc">Track wholesale and retail credit limits, cumulative billing, and payment settlements.</p>
+              <p class="panel-desc">Archived accounts remain available for statements and payments. New orders require an active account.</p>
             </div>
           </div>
 
-          <div id="khata-msg"></div>
+          <button id="new-customer" hidden class="btn btn-primary btn-sm" onclick="editCustomer()">New customer</button>
+          <div id="khata-msg" role="status"></div>
 
           <div class="table-wrap">
             <table id="customers-table" class="data-table">
@@ -322,7 +319,7 @@
           <div class="panel-header">
             <div>
               <h2 class="panel-title">Record Khata Settlement</h2>
-              <p class="panel-desc">Log a customer payment received via Cash, UPI, or NEFT</p>
+              <p class="panel-desc">Payments cannot exceed the balance due.</p>
             </div>
           </div>
 
@@ -334,7 +331,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label for="settle-amount">Amount Received (₹)</label>
-                <input type="number" id="settle-amount" min="1" step="0.01" placeholder="e.g. 500">
+                <input type="number" id="settle-amount" min="0.01" step="0.01" placeholder="e.g. 500">
               </div>
               <div class="form-group">
                 <label for="settle-mode">Payment Channel</label>
@@ -346,7 +343,15 @@
               </div>
             </div>
             <div class="form-group">
-              <label for="settle-note">Reference / Note</label>
+              <label for="settle-date">Payment date</label>
+              <input type="date" id="settle-date">
+            </div>
+            <div class="form-group">
+              <label for="settle-reference">Payment reference</label>
+              <input id="settle-reference" maxlength="120" placeholder="Receipt or transaction number">
+            </div>
+            <div class="form-group">
+              <label for="settle-note">Note</label>
               <input type="text" id="settle-note" placeholder="e.g. Part payment against Feb bills">
             </div>
             <button type="button" class="btn btn-primary btn-block" id="btn-record-settlement">
@@ -402,6 +407,8 @@
           <div>
             <h2 class="panel-title">Warehouse Stock &amp; Wholesale Reservation Matrix</h2>
             <p class="panel-desc">Physical stock on shelves versus units held in wholesale reservations and net sellable units.</p>
+            <label><input type="checkbox" id="include-archived"> Include archived</label>
+            <button hidden id="add-product" class="btn btn-primary btn-sm">New product</button>
           </div>
         </div>
 
@@ -418,7 +425,7 @@
                 <th class="r">Physical Stock</th>
                 <th class="r">Reserved Hold</th>
                 <th class="r">Net Sellable</th>
-                <th>Stock Health</th>
+                <th>Stock Health</th><th>Manage</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -428,6 +435,41 @@
     </section>
   </main>
 
+  <dialog id="account-dialog" aria-labelledby="account-title" class="khata-dialog">
+    <button class="btn btn-ghost btn-sm" onclick="this.closest('dialog').close()">Close</button>
+    <h2 id="account-title"></h2>
+    <form id="account-form">
+      <label>Name<input name="name" required maxlength="120"></label>
+      <label>Phone<input name="phone" type="tel" maxlength="20"></label>
+      <label>Account type<select name="type"><option>Retail</option><option>Wholesale</option></select></label>
+      <label>GSTIN<input name="gstin" maxlength="15"></label>
+      <label>Credit limit (₹)<input name="creditLimit" type="number" step="0.01" min="0" required value="5000"></label>
+      <label>Opening balance (₹)<input name="openingBalance" type="number" step="0.01" min="0" required value="0"></label>
+      <button class="btn btn-primary">Save account</button>
+      <button type="button" id="archive-account" class="btn btn-ghost">Archive account</button>
+    </form>
+    <p id="account-error" class="err" role="alert"></p>
+  </dialog>
+  <dialog id="statement-dialog" aria-labelledby="statement-title" class="khata-dialog">
+    <button class="btn btn-ghost btn-sm" onclick="this.closest('dialog').close()">Close</button>
+    <h2 id="statement-title"></h2>
+    <form id="statement-form">
+      <label>From<input type="date" name="from"></label>
+      <label>Through<input type="date" name="to"></label>
+      <button class="btn btn-primary">Show statement</button>
+    </form>
+    <div id="statement-content" aria-live="polite"></div>
+  </dialog>
+  <dialog id="catalog-dialog" aria-labelledby="catalog-title">
+    <button class="btn btn-ghost btn-sm" style="float:right" onclick="this.closest('dialog').close()">Close</button>
+    <h2 id="catalog-title"></h2>
+    <p id="catalog-balance"></p>
+    <form id="catalog-form"></form>
+    <p class="err" role="alert" id="catalog-error"></p>
+    <div id="movement-history"></div>
+  </dialog>
   <script src="js/app.js"></script>
+  <script src="js/khata.js"></script>
+  <script src="js/catalog.js"></script>
 </body>
 </html>

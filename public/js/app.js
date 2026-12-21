@@ -1,4 +1,5 @@
 var session = null;
+var inventoryProducts = [];
 var allProducts = [];
 var cartQuantities = {}; // productId -> qty
 var activeCategory = 'all';
@@ -20,6 +21,10 @@ function get(url, cb) {
     }
   };
   x.send();
+}
+
+function requestKey() {
+  return Array.from(window.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function post(url, data, cb, checkoutKey) {
@@ -101,12 +106,12 @@ function loadDashboardSummary() {
   });
 }
 
-function stockBadge(sellable, selected) {
+function stockBadge(sellable, selected, threshold = 2) {
   var remaining = sellable - selected;
-  var state = remaining <= 0 ? 'out' : remaining <= 2 ? 'low' : 'in';
+  var state = remaining <= 0 ? 'out' : remaining <= threshold ? 'low' : 'in';
   var label = selected ? remaining + ' left after cart' :
     sellable <= 0 ? 'Out of Stock (0)' :
-    sellable <= 2 ? sellable + ' Left (Low)' : sellable + ' Available';
+    sellable <= threshold ? sellable + ' Left (Low)' : sellable + ' Available';
   return '<span class="stock-pill ' + state + '">' + label + '</span>';
 }
 
@@ -136,7 +141,7 @@ function renderCatalogTable() {
       '<div class="prod-cat">' + orderText(p.category) + ' · per ' + (p.unit || 'unit') + '</div></td>' +
       '<td><span class="hsn-badge">HSN ' + p.hsn + '</span><span class="gst-badge">' + p.gstPercent + '% GST</span></td>' +
       '<td class="r"><strong>' + fmtMoney(p.price) + '</strong></td>' +
-      '<td class="r"><span id="stock-' + p.id + '">' + stockBadge(sellable, curQty) + '</span>' + reservedNote + '</td>' +
+      '<td class="r"><span id="stock-' + p.id + '">' + stockBadge(sellable, curQty, p.reorderLevel) + '</span>' + reservedNote + '</td>' +
       '<td class="c">' +
       '<div class="qty-stepper">' +
       '<button type="button" class="qty-btn"' + (pendingCheckout || !curQty ? ' disabled' : '') + ' onclick="stepQty(' + p.id + ', -1)">-</button>' +
@@ -174,7 +179,7 @@ window.onQtyInput = function (productId, rawVal) {
   if (val) cartQuantities[productId] = val;
   else delete cartQuantities[productId];
   var badge = document.getElementById('stock-' + productId);
-  if (badge) badge.innerHTML = stockBadge(limit, val);
+  if (badge) badge.innerHTML = stockBadge(limit, val, product.reorderLevel);
   updateCartPreview();
 };
 
@@ -276,10 +281,25 @@ function renderCartItems(listEl, items, lines) {
 }
 
 function loadProducts() {
-  get('/api/products', function (data) {
-    if (!data) return;
+  var include = document.getElementById('include-archived').checked;
+  get('/api/products' + (include ? '?archived=all' : ''), function (data) {
+    if (!Array.isArray(data) || !session) return;
+    inventoryProducts = data;
+    data = data.filter(p => !p.archived);
     var previous = getSelectedCartItems();
     allProducts = data;
+    const categories = [...new Set(data.map(p => p.category))];
+    if (!categories.includes(activeCategory)) activeCategory = 'all';
+    document.getElementById('pos-categories').innerHTML = ['all', ...categories].map((cat, index) =>
+      '<button type="button" class="cat-pill' + (cat === activeCategory ? ' active' : '') +
+      '" data-index="' + index + '">' + (index ? orderText(cat) : 'All Items') + '</button>').join('');
+    document.getElementById('pos-categories').onclick = function (event) {
+      const button = event.target.closest('button');
+      if (!button) return;
+      activeCategory = categories[Number(button.dataset.index) - 1] || 'all';
+      for (const pill of this.children) pill.classList.toggle('active', pill === button);
+      renderCatalogTable();
+    };
     if (previous.length && !pendingCheckout) {
       var adjusted = {};
       data.forEach(function (p) {
@@ -299,21 +319,23 @@ function loadProducts() {
   });
 }
 
+var customerLoadVersion = 0;
 function loadCustomersDropdown() {
+  const version = ++customerLoadVersion;
   get('/api/customers', function (data) {
-    if (!data || !data.customers) return;
+    if (version !== customerLoadVersion || !session || !data || !data.customers) return;
     customersList = data.customers;
 
     var posSelect = document.getElementById('customer-select');
     var settleSelect = document.getElementById('settle-customer');
 
     var posOpts = '<option value="">-- Walk-in / Custom Name --</option>';
-    var settleOpts = '';
+    var settleOpts = '<option value="">Choose an account</option>';
 
     for (var i = 0; i < customersList.length; i++) {
       var c = customersList[i];
-      posOpts += '<option value="' + c.id + '">' + orderText(c.name) + ' (' + orderText(c.type) + ' · Due: ' + fmtMoney(c.balance) + ')</option>';
-      settleOpts += '<option value="' + c.id + '">' + orderText(c.name) + ' (Due: ' + fmtMoney(c.balance) + ')</option>';
+      if (!c.archived) posOpts += '<option value="' + c.id + '">#' + c.id + ' · ' + orderText(c.name) + ' (' + orderText(c.type) + ' · Due: ' + fmtMoney(c.balance) + ')</option>';
+      if (c.balance > 0) settleOpts += '<option value="' + c.id + '">#' + c.id + ' · ' + orderText(c.name) + (c.archived ? ' [Archived]' : '') + ' (Due: ' + fmtMoney(c.balance) + ')</option>';
     }
 
     var selectedCustomer = getSelectedCartItems().length ? posSelect.value : '';
@@ -321,7 +343,10 @@ function loadCustomersDropdown() {
     posSelect.value = selectedCustomer;
     if (!posSelect.value) posSelect.value = '';
     posSelect.onchange();
+    const selected = settleSelect.value;
     settleSelect.innerHTML = settleOpts;
+    settleSelect.value = selected;
+    document.getElementById('new-customer').hidden = session?.role === 'cashier';
 
     renderKhataTable(data.customers, data.settlements || []);
   });
@@ -485,15 +510,18 @@ function renderKhataTable(customers, settlements) {
     var c = customers[i];
     var balColor = c.balance > 0 ? '#b91c1c' : '#15803d';
     html += '<tr>' +
-      '<td><strong>' + orderText(c.name) + '</strong><div class="prod-cat">' + orderText(c.phone) + '</div></td>' +
+      '<td><strong>#' + c.id + ' · ' + orderText(c.name) + (c.archived ? ' [Archived]' : '') + '</strong><div class="prod-cat">' + orderText(c.phone || '') + '</div></td>' +
       '<td><span class="sku-code">' + orderText(c.type) + '</span>' +
       (c.gstin ? '<div class="prod-cat">' + orderText(c.gstin) + '</div>' : '') + '</td>' +
       '<td class="r">' + fmtMoney(c.creditLimit) + '</td>' +
       '<td class="r">' + fmtMoney(c.openingBalance) + '</td>' +
       '<td class="r">' + fmtMoney(c.totalBilled) + '</td>' +
-      '<td class="r">' + String(c.totalSettled) + '</td>' +
+      '<td class="r">' + fmtMoney(c.totalSettled) + '</td>' +
       '<td class="r"><strong style="color:' + balColor + '">' + fmtMoney(c.balance) + '</strong></td>' +
-      '<td class="r"><button type="button" class="btn btn-ghost btn-sm" onclick="prefillSettlement(' + c.id + ')">Settle</button></td>' +
+      '<td class="r"><button class="btn btn-secondary btn-sm" onclick="showStatement(' + c.id + ')">Statement</button>' +
+      (c.balance > 0 ? '<button class="btn btn-ghost btn-sm" onclick="prefillSettlement(' + c.id + ')">Settle</button>' : '') +
+      (!c.archived && session?.role !== 'cashier' ? '<button class="btn btn-ghost btn-sm" onclick="editCustomer(' + c.id + ')">Edit</button>' : '') +
+      '</td>' +
       '</tr>';
   }
   document.querySelector('#customers-table tbody').innerHTML = html;
@@ -503,30 +531,29 @@ function renderKhataTable(customers, settlements) {
     var s = settlements[j];
     feedHtml += '<div class="settlement-card">' +
       '<div class="settlement-card-top"><span>' + orderText(s.customerName) + '</span><span style="color:#15803d">+' + fmtMoney(s.amount) + '</span></div>' +
-      '<div class="settlement-card-sub">' + s.date + ' · ' + orderText(s.mode).toUpperCase() + ' · ' + orderText(s.note || '') + '</div>' +
+      '<div class="settlement-card-sub">' + orderText(s.date) + ' · ' + orderText(s.mode).toUpperCase() + ' · ' + orderText(s.reference || '#' + s.id) + ' · ' + orderText(s.note || '') + '</div>' +
       '</div>';
   }
   document.getElementById('settlements-list').innerHTML = feedHtml || '<div class="prod-cat">No settlements logged yet.</div>';
 }
 
 window.prefillSettlement = function (customerId) {
+  if (document.getElementById('settle-customer').disabled) return;
   document.getElementById('settle-customer').value = String(customerId);
   document.getElementById('settle-amount').focus();
 };
 
 function renderInventoryAuditTable() {
   var html = '';
-  for (var i = 0; i < allProducts.length; i++) {
-    var p = allProducts[i];
-    var sellable = p.sellable != null ? p.sellable : p.stock;
-    var health = '<span class="stock-pill in">Healthy</span>';
-    if (sellable === 0) {
-      health = '<span class="stock-pill out">Depleted</span>';
-    } else if (sellable <= 2) {
-      health = '<span class="stock-pill low">Critical (1-2 Left)</span>';
-    } else if (sellable <= p.reorderLevel) {
-      health = '<span class="stock-pill low">Below Reorder (' + p.reorderLevel + ')</span>';
-    }
+  var manage = session && session.role !== 'cashier';
+  document.getElementById('add-product').hidden = !manage;
+  for (var p of inventoryProducts) {
+    var sellable = p.sellable ?? p.stock;
+    var health = p.archived ? 'Archived' : sellable <= p.reorderLevel ?
+      '<span class="stock-pill low">Reorder · ≤ ' + p.reorderLevel + '</span>' :
+      '<span class="stock-pill in">Healthy</span>';
+    var actions = '<button class="btn btn-secondary btn-sm" onclick="openCatalog(' + p.id + ', true)">Stock</button>';
+    if (manage && !p.archived) actions += '<button class="btn btn-ghost btn-sm" onclick="openCatalog(' + p.id + ')">Edit</button>';
 
     html += '<tr>' +
       '<td><span class="sku-code">' + orderText(p.sku) + '</span></td>' +
@@ -538,7 +565,7 @@ function renderInventoryAuditTable() {
       '<td class="r">' + p.stock + '</td>' +
       '<td class="r">' + (p.reserved || 0) + '</td>' +
       '<td class="r"><strong>' + sellable + '</strong></td>' +
-      '<td>' + health + '</td>' +
+      '<td>' + health + '</td><td>' + actions + '</td>' +
       '</tr>';
   }
   document.querySelector('#inventory-audit-table tbody').innerHTML = html;
@@ -608,7 +635,7 @@ function showTab(which) {
   if (which === 'khata') loadCustomersDropdown();
   if (which === 'audit') {
     loadGstReconciliation();
-    renderInventoryAuditTable();
+    loadProducts();
   }
 }
 
@@ -622,18 +649,6 @@ document.getElementById('recon-alert-btn').onclick = function () { showTab('audi
 document.getElementById('pos-search').oninput = function () {
   renderCatalogTable();
 };
-
-var catButtons = document.querySelectorAll('#pos-categories .cat-pill');
-for (var cIdx = 0; cIdx < catButtons.length; cIdx++) {
-  catButtons[cIdx].onclick = function () {
-    activeCategory = this.getAttribute('data-cat');
-    for (var j = 0; j < catButtons.length; j++) {
-      catButtons[j].className = 'cat-pill';
-    }
-    this.className = 'cat-pill active';
-    renderCatalogTable();
-  };
-}
 
 var promoChips = document.querySelectorAll('#promo-chips .promo-chip');
 for (var pIdx = 0; pIdx < promoChips.length; pIdx++) {
@@ -702,9 +717,7 @@ document.getElementById('place').onclick = function () {
       return;
     }
 
-    var key = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), function (byte) {
-      return byte.toString(16).padStart(2, '0');
-    }).join('');
+    var key = requestKey();
     var selectedCustId = document.getElementById('customer-select').value;
     pendingCheckout = {
       key: key,
@@ -763,35 +776,10 @@ document.getElementById('btn-reset-orders').onclick = function () {
   loadOrders();
 };
 
-document.getElementById('btn-record-settlement').onclick = function () {
-  var custId = document.getElementById('settle-customer').value;
-  var amount = document.getElementById('settle-amount').value; // string from input
-  var mode = document.getElementById('settle-mode').value;
-  var note = document.getElementById('settle-note').value;
-  var khataMsg = document.getElementById('khata-msg');
-
-  post('/api/customers/' + custId + '/settle', {
-    amount: amount,
-    mode: mode,
-    note: note
-  }, function (status, res) {
-    if (status === 201) {
-      khataMsg.className = 'ok';
-      khataMsg.textContent = 'Recorded settlement for ' + res.customer.name + '. Updated balance: ' + fmtMoney(res.customer.balance);
-      document.getElementById('settle-amount').value = '';
-      document.getElementById('settle-note').value = '';
-      loadCustomersDropdown();
-      loadDashboardSummary();
-    } else {
-      khataMsg.className = 'err';
-      khataMsg.textContent = (res && res.error) ? res.error : 'Failed to record settlement';
-    }
-  });
-};
-
 var expiryLock;
 var previousName;
 function lockSession() {
+  for (const id of ['catalog-dialog', 'account-dialog', 'statement-dialog']) document.getElementById(id).close?.();
   session = null;
   document.body.className = 'locked';
   document.getElementById('signin-error').textContent = 'Session ended. Sign in again.';

@@ -4,13 +4,18 @@ var inventory = require('../lib/inventory');
 var tax = require('../lib/tax');
 var coupons = require('../lib/coupons');
 
+const catalog = require('../lib/catalog');
+const manage = require('./session').allow('manager', 'admin');
+const store = require('../lib/store');
+const defaultLevel = require('../config').inventory.defaultReorderLevel;
+
 var router = express.Router();
 
 router.get('/products', transaction.route(['products'], function (req, db) {
   var category = req.query.category;
   var search = (req.query.search || '').toLowerCase().trim();
 
-  var list = (db.products || []).map(function (p) {
+  var list = db.products.filter(p => !p.archived || req.query.archived === "all").map(function (p) {
     return {
       id: p.id,
       sku: p.sku || ('SKU-' + p.id),
@@ -23,7 +28,9 @@ router.get('/products', transaction.route(['products'], function (req, db) {
       stock: p.stock,
       reserved: p.reserved || 0,
       sellable: inventory.getSellableStock(p),
-      reorderLevel: p.reorderLevel || 10
+      archived: !!p.archived,
+      lowStock: !p.archived && inventory.getSellableStock(p) <= (p.reorderLevel ?? defaultLevel),
+      reorderLevel: p.reorderLevel ?? defaultLevel
     };
   });
 
@@ -44,6 +51,44 @@ router.get('/products', transaction.route(['products'], function (req, db) {
 
   return { body: list };
 }));
+
+router.get('/products/:id/movements', transaction.route(['products'], (req, db) => {
+  const p = inventory.find(db.products, req.params.id);
+  if (!p) return { status: 404, body: { error: 'Unknown product' } };
+  return { body: { stock: p.stock, reserved: p.reserved || 0,
+    sellable: inventory.getSellableStock(p), movements: p.movements || [] } };
+}));
+
+function change(action) {
+  return transaction.route(['products', 'orders', 'auditLog'], (req, db) => {
+    const p = inventory.find(db.products, req.params.id);
+    const body = req.body || {};
+    if (typeof body !== 'object' || Array.isArray(body))
+      return { status: 400, body: { error: 'Invalid request' } };
+    if (action !== 'create' && !p) return { status: 404, body: { error: 'Unknown product' } };
+    if (p?.archived && action !== 'movement')
+      return { status: 409, body: { error: 'Product is archived' } };
+    let result;
+    if (action === 'archive') {
+      p.archived = true;
+      result = { product: p };
+    } else if (action === 'movement') {
+      result = catalog.adjust(db, p, body, req.staff.name);
+    } else {
+      result = catalog.save(db, p, body, req.staff.name);
+    }
+    if (result.error) return { status: result.status || 400, body: { error: result.error } };
+    store.appendAudit(db, 'PRODUCT_' + action.toUpperCase(), req.staff.name + ' / ' + result.product.sku);
+    const { movements, ...product } = result.product;
+    return { status: action === 'create' ? 201 : 200,
+      body: { ...product, sellable: inventory.getSellableStock(product) } };
+  });
+}
+
+router.post('/products', manage, change('create'));
+router.post('/products/:id/edit', manage, change('edit'));
+router.post('/products/:id/archive', manage, change('archive'));
+router.post('/products/:id/movements', manage, change('movement'));
 
 router.get('/coupons', function (req, res) {
   res.json(coupons.listActive());

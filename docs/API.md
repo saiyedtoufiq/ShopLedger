@@ -13,10 +13,19 @@ All three roles can read business data, create and complete orders, print invoic
 | Method and path | Parameters | Success response |
 | --- | --- | --- |
 | `GET /api/products` | Optional `category` (or `all`) and `search` (name, SKU, category, or HSN) | Array of products with GST percentage and physical, reserved, and sellable stock |
+| `POST /api/products` | Product fields and `openingQuantity` | Created product (201) |
+| `POST /api/products/:id/edit` | Changed product fields | Updated product |
+| `POST /api/products/:id/archive` | Empty object | Archived product |
+| `GET /api/products/:id/movements` | | Current balances and movements in posting order |
+| `POST /api/products/:id/movements` | Movement fields | Updated product |
 | `GET /api/coupons` | | Array of active coupon definitions |
 | `POST /api/pricing/preview` | `items` array of `{ "id": 1, "qty": 2 }` objects and optional `coupon` | `{ totals, couponStatus }`, including per-line figures and the CGST/SGST split |
 
-The preview returns `400` for unknown products or invalid quantities. Preview and checkout return `409` when the combined quantity for a product exceeds its sellable stock. An invalid coupon appears in `couponStatus`, and the returned totals exclude its discount. Checkout rejects invalid coupons.
+Managers and admins can change inventory. Supply sku, name, category, hsn (4, 6 or 8 digit string), positive price with up to two decimals and reorderLevel. Opening quantity and reorder level are non-negative integers. SKUs remain unique across archived products regardless of case. Use archived=all to include archived products. The lowStock flag compares sellable units with the reorder level.
+
+Each movement requires type, qty, date (YYYY-MM-DD), reason and reference. Use receipt for incoming supplier units, damage for losses and count for an absolute physical count. Only counts accept zero. Stock cannot fall below reservations. A return also requires a numeric orderId for a completed sale. Returns increase inventory without issuing refunds or changing billing. Cancellation restores only outstanding units. Existing products start history at their balance before the first movement.
+
+Preview and checkout merge repeated product IDs before pricing. The preview returns `400` for unknown products or invalid quantities. Preview and checkout return `409` when the combined quantity for a product exceeds its sellable stock. An invalid coupon appears in `couponStatus`, and the returned totals exclude its discount. Checkout rejects invalid coupons.
 
 Preview and checkout round each line's gross amount to the nearest paisa, then check coupon eligibility against the sum. They allocate the capped discount proportionally across lines. Any leftover paise go to the largest fractional shares, with ties resolved in cart order. GST is calculated and rounded per line on the discounted amount using the product's HSN rate or explicit rate. CGST and SGST sum to total GST, with CGST receiving the extra paisa when the order GST is odd.
 
@@ -86,11 +95,25 @@ Order history uses the original order date in India, newest first, with higher I
 | Method and path | Parameters | Success response |
 | --- | --- | --- |
 | `GET /api/customers` | | `{ customers, settlements }` with derived balances and up to 25 recent settlements |
-| `POST /api/customers/:id/settle` | Numeric `amount` greater than zero, optional `mode` and `note`. The default mode is `upi`. | `201` with `{ ok, settlement, customer }` |
+| `POST /api/customers` | Account fields | Created customer (201) |
+| `POST /api/customers/:id/edit` | Changed account details | Updated customer |
+| `POST /api/customers/:id/archive` | Empty object | Archived customer |
+| `POST /api/customers/:id/settle` | Required amount and optional mode, date, note and reference | 201 with settlement and updated customer |
+| `GET /api/customers/:id/statement` | Optional inclusive from and to dates, format of print or csv | Statement JSON by default, printable HTML or CSV attachment |
 | `GET /api/reports/dashboard` | | `{ shop, summary, recentAudit }` |
 | `GET /api/reports/gst-reconciliation` | | Counts, summed absolute total differences, and per-order comparisons for completed sales |
 | `GET /api/admin/export` | Admin session required. Staff credentials excluded. | Full JSON store |
 
 Reconciliation rows include `orderId` and signed invoice-minus-ledger differences in `subtotalDelta`, `discountDelta`, `taxDelta`, and `delta` (the total difference). `matched` requires all four differences to be zero. `totalDelta` sums the absolute total differences.
 
-Customer settlement returns `400` for an unknown customer or a nonpositive amount. Use a JSON number for direct API calls. The current browser sends a string, which is tracked in the [review](REVIEW.md). Dashboard revenue, tax, discounts and GST reconciliation cover completed sales only. The dashboard reports pendingCount and pendingValue separately.
+Dashboard revenue, tax, discounts and GST reconciliation cover completed sales only. The dashboard reports pendingCount and pendingValue separately.
+
+## Customer accounts and statements
+
+Managers and admins can create, edit and archive accounts. Supply a name and optionally phone, type (Retail or Wholesale), GSTIN in the gstin field, creditLimit (default ₹5,000) and openingBalance (default zero). A zero credit limit prevents positive debt. Opening balances can only be set at creation. Account changes leave historical order and settlement names intact. Archived accounts remain in the directory, statements and dashboard. Staff can collect outstanding payments and reverse completed sales. New orders and new khata charges on archived accounts are blocked.
+
+Send amount as a positive decimal number or decimal string with at most two decimal places. Supported modes are cash, upi (default), neft and bank-transfer. The date defaults to today in India and cannot be in the future. Use note for payment details and reference for an external receipt or transaction number. Each payment also gets its own settlement ID. Invalid details return 400 and unknown accounts return 404. Payments above the balance due return 409. A later order cancellation can leave credit toward future sales.
+
+Send a unique Idempotency-Key per payment and reuse it when retrying. The browser does this automatically. Matching retries return the same payment and current customer balance. A changed payload with the same key or reuse of a nonempty reference on that account returns 409. Without a key or reference each submission is a separate payment.
+
+Statements use Indian calendar dates and accept YYYY-MM-DD or DD/MM/YYYY. Sales post at checkout or when a reservation is completed. Older pending sales without an expiry were billed at creation. Cancellations reverse billed sales on the cancellation date. Running balances include payments on their entered dates. Opening includes earlier entries and any unitemized difference between imported totals and available records. The statement discloses that difference separately. Use format=print to print or save a PDF and format=csv to download the same period.

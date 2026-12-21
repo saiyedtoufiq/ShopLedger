@@ -71,7 +71,7 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
   if (body.customerId != null && body.customerId !== '') {
     customerId = pricing.positiveInteger(body.customerId);
     var customer = customerId && ledger.findCustomer(db, customerId);
-    if (!customer) return { status: 400, body: { error: 'Select a registered customer account' } };
+    if (!customer || customer.archived) return { status: 400, body: { error: 'Select a registered customer account' } };
     customerName = customer.name;
   }
   if (paymentMode === 'khata' && !customerId) {

@@ -49,7 +49,7 @@ See the [refund workflow](docs/API.md#refund-verification) for manual verificati
 | --- | --- |
 | New Order (POS) | Find products by name, SKU, category, or HSN. Add quantities, preview discounts and GST, and record cash, UPI, or khata sales. |
 | Order History | Search by ID, customer or coupon. Filter by status and inclusive dates. Complete reservations, cancel orders, or record external UPI refunds. See the [order workflow](docs/API.md#reservations-and-full-cancellations). |
-| Customer Khata | View credit balances and record cash, UPI, or bank-transfer settlements. |
+| Customer Khata | Manage accounts, settle outstanding balances including archived accounts, and print or download [dated statements](docs/API.md#customer-accounts-and-statements). |
 | Inventory & GST Audit | Compare physical, reserved, and sellable stock. Compare stored order totals with recalculated invoice figures. |
 
 Shop details, GST settings, and coupon definitions live in `config.js`. The page header and preset coupon chips also have display values in `public/index.html`.

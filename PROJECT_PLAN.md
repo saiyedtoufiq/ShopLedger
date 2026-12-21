@@ -35,29 +35,29 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
     - [x] Reverse the khata debit once for a cancelled khata sale. Use the refund workflow for confirmed UPI payments.
     - [x] Verify older order-line IDs, repeated cancellation, and persisted stock and balance changes.
 
-- [ ] **Module 3. Product catalog and inventory**
-  - [ ] **Product management**
-    - [ ] Create, edit, and archive products while preserving historical order lines. Keep archived items visible in past orders and unavailable to new checkouts.
-    - [ ] Validate unique SKUs, product names, categories, prices, HSN codes, opening quantities, and reorder levels.
-  - [ ] **Stock at checkout**
-    - [ ] Combine repeated product lines before validating sellable stock. Allow a sale of exactly the available quantity.
-    - [ ] Apply the order and stock change together. Verify insufficient stock, repeated SKUs, concurrent checkout, and persisted quantities after restart.
-  - [ ] **Stock receiving and adjustments**
-    - [ ] Record supplier receipts, damaged goods, and physical count corrections with quantities, dates, reasons, and references.
-    - [ ] Show physical, reserved, and sellable quantities alongside stock movement history. Flag products at or below their reorder level.
-    - [ ] Verify that receipts, adjustments, cancellations, and returns reconcile to the expected stock balance.
+- [x] **Module 3. Product catalog and inventory**
+  - [x] **Product management**
+    - [x] Create, edit, and archive products while preserving historical order lines. Keep archived items visible in past orders and unavailable to new checkouts.
+    - [x] Validate unique SKUs, product names, categories, prices, HSN codes, opening quantities, and reorder levels.
+  - [x] **Stock at checkout**
+    - [x] Combine repeated product lines before validating sellable stock. Allow a sale of exactly the available quantity.
+    - [x] Apply the order and stock change together. Verify insufficient stock, repeated SKUs, concurrent checkout, and persisted quantities after restart.
+  - [x] **Stock receiving and adjustments**
+    - [x] Record supplier receipts, damaged goods, and physical count corrections with quantities, dates, reasons, and references.
+    - [x] Show physical, reserved, and sellable quantities alongside stock movement history. Flag products at or below their reorder level.
+    - [x] Verify that receipts, adjustments, cancellations, and returns reconcile to the expected stock balance.
 
-- [ ] **Module 4. Customers and khata**
-  - [ ] **Customer management**
-    - [ ] Create, edit, and archive customer accounts while preserving order and ledger history.
-    - [ ] Define how outstanding balances on archived accounts can be viewed and settled.
-  - [ ] **Debits and settlements**
-    - [ ] Post khata debits and reversals once per eligible order event.
-    - [ ] Validate settlement amounts at the API boundary, define overpayment handling, and show the updated balance after payment.
-    - [ ] Record mode, date, note, and reference for cash, UPI, and bank-transfer settlements. Verify browser-submitted amounts, repeat requests, and persisted balances.
-  - [ ] **Customer statements**
-    - [ ] Show opening balance, sales, reversals, settlements, running balance, and closing balance for the selected dates.
-    - [ ] Provide printable and downloadable statements. Verify that statements match the customer balance and ledger entries.
+- [x] **Module 4. Customers and khata**
+  - [x] **Customer management**
+    - [x] Create, edit, and archive customer accounts while preserving order and ledger history.
+    - [x] Define how outstanding balances on archived accounts can be viewed and settled.
+  - [x] **Debits and settlements**
+    - [x] Post khata debits and reversals once per eligible order event.
+    - [x] Validate settlement amounts at the API boundary, define overpayment handling, and show the updated balance after payment.
+    - [x] Record mode, date, note, and reference for cash, UPI, and bank-transfer settlements. Verify browser-submitted amounts, repeat requests, and persisted balances.
+  - [x] **Customer statements**
+    - [x] Show opening balance, sales, reversals, settlements, running balance, and closing balance for the selected dates.
+    - [x] Provide printable and downloadable statements. Verify that statements match the customer balance and ledger entries.
 
 ## Payments and reconciliation
 
