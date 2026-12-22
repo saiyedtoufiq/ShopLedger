@@ -78,7 +78,7 @@ POST /api/orders/:id/refund accepts the following JSON actions. Amounts here use
 
 For an external refund, first check the original payment and any existing refunds with the provider. After full reimbursement, submit the two distinct references. A different administrator must verify both references and the amount externally. Approval records a staff decision. No provider API verifies manual entries. Duplicate references, mismatched amounts and repeated approvals are rejected. The refund history retains actors and timestamps.
 
-For Razorpay tests, use a disposable server copy and synthetic data. Before first migration, set the top-level sandbox flag to true in that copy's data/db.json and use a fresh SQLite path. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in the server environment. Only test keys are accepted. The test payment must be captured via UPI in INR, have the full order amount, no prior refund and a shopledger_order_id payment note matching the local order ID. This workflow uses an existing test payment and does not create QR codes.
+For Razorpay tests, use a disposable server copy and synthetic data. Before first migration, set the top-level sandbox flag to true in that copy's data/db.json and use a fresh SQLite path. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in the server environment. Only test keys are accepted. The test payment must be captured via UPI in INR, have the full order amount and no prior refund. QR orders require the saved verified payment ID. Older orders require a matching shopledger_order_id payment note.
 
 After an uncertain response retry the same sandbox action. The saved submission key is reused until a provider refund ID is available. Later checks fetch that refund. A failed refund stays in review for provider investigation. No automatic replacement payment is issued. A sandbox result applies only to the disposable store.
 
@@ -117,3 +117,14 @@ Send amount as a positive decimal number or decimal string with at most two deci
 Send a unique Idempotency-Key per payment and reuse it when retrying. The browser does this automatically. Matching retries return the same payment and current customer balance. A changed payload with the same key or reuse of a nonempty reference on that account returns 409. Without a key or reference each submission is a separate payment.
 
 Statements use Indian calendar dates and accept YYYY-MM-DD or DD/MM/YYYY. Sales post at checkout or when a reservation is completed. Older pending sales without an expiry were billed at creation. Cancellations reverse billed sales on the cancellation date. Running balances include payments on their entered dates. Opening includes earlier entries and any unitemized difference between imported totals and available records. The statement discloses that difference separately. Use format=print to print or save a PDF and format=csv to download the same period.
+
+## UPI QR checkout in Razorpay test mode
+
+Follow the disposable sandbox setup above. Set RAZORPAY_WEBHOOK_SECRET in the server environment or ignored .env. In the test dashboard configure the matching secret and the public HTTPS URL ending in /api/upi/webhook for qr_code.credited and qr_code.closed. Keep live activation disabled. Confirm QR access with the provider before testing.
+
+1. Create an order with paymentMode set to upi. The server forces pending status and holds stock. Manual completion is blocked.
+2. POST /api/orders/:id/upi with {} to issue the first fixed-amount QR or refresh the existing attempt. The POS calls this automatically. The upi array stores attempts in chronological order. The provider assigns a payment ID after a payment is made. Amounts are in paise. QR lifetime is ten minutes or the remaining reservation time, whichever is shorter.
+3. After provider closure with no funds and a failed or expired status, send {"retry":"qr_previousId"} to the same endpoint. Closing the dialog leaves the hold in place. Reopen via Order History. A failed payment on an active QR does not authorize another QR.
+4. Check status=upi-review in the orders list for exceptions. Compare payment IDs, amounts and bank references against Razorpay before taking action. A cancelled hold can still receive a late payment until the QR closes. Handle those payments manually.
+
+Before deployment, run node --test test/upi.test.js with simulated responses. Then use the test dashboard to verify a real QR image, a test credit, signed delivery and a test refund. Repeat with delayed delivery while the POS is open, refresh the tab, and confirm one stock deduction. Let another code expire before retrying. Confirm the provider returns a bank RRN and that the QR payments endpoint and webhook payload agree. Record the results before considering live keys.

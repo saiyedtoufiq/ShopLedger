@@ -19,6 +19,7 @@ app.use(function (req, res, next) {
   res.set('X-Content-Type-Options', 'nosniff');
   next();
 });
+app.post('/api/upi/webhook', express.raw({ type: 'application/json' }), require('./routes/upi').webhook);
 app.use(bodyParser.json());
 app.use(require('./routes/session').router);
 app.use(express.static(path.join(__dirname, 'public')));

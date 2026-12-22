@@ -66,6 +66,10 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
     return { status: 400, body: { error: 'Select a valid fulfillment status' } };
   }
 
+  if (paymentMode === 'upi') {
+    if (!require('../lib/upi').enabled(db)) return { status: 409, body: { error: 'UPI sandbox unavailable. Choose cash or khata.' } };
+    status = 'pending';
+  }
   var customerId = null;
   var customerName = typeof body.customer === 'string' ? body.customer.trim() : '';
   if (body.customerId != null && body.customerId !== '') {
@@ -107,6 +111,10 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
     pricing: totals
   });
 
+  if (paymentMode === 'upi') {
+    order.upi = [];
+    order.paymentStatus = 'waiting';
+  }
   order.createdBy = req.staff.name;
   if (key !== undefined) {
     db.checkoutRequests[key] = { fingerprint: fingerprint, order: order };
@@ -144,4 +152,5 @@ router.post('/orders/:id/refund', allow('manager', 'admin'), async function (req
   }
 });
 
+router.post('/orders/:id/upi', require('./upi').sync);
 module.exports = router;

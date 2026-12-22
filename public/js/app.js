@@ -395,7 +395,8 @@ function loadOrders() {
       var actions = '';
       if (st === 'pending') {
         details = o.expiresAt ? 'Expires ' + orderTime(o.expiresAt) : 'Legacy order / no expiry';
-        actions += ' <button class="btn btn-secondary" onclick="completeOrder(' + o.id + ')">Complete</button>';
+        if (o.upi) actions += ' <button class="btn btn-secondary" onclick="openUpi(' + o.id + ')">UPI status</button>';
+        else actions += ' <button class="btn btn-secondary" onclick="completeOrder(' + o.id + ')">Complete</button>';
       }
       if (session.role !== 'cashier' && (st === 'pending' || st === 'completed')) {
         actions += ' <button class="btn btn-danger-outline" onclick="cancelOrder(' + o.id + ')">Cancel</button>';
@@ -405,6 +406,11 @@ function loadOrders() {
           orderTime(o.cancelledAt) : o.cancelledAt)].filter(Boolean).join(' / ');
       }
       if (st === 'expired') details = orderTime(o.expiredAt);
+      if (o.upi) {
+        details += ' / UPI ' + o.paymentStatus;
+        for (const a of o.upi) if (a.rrn) details += ' / RRN ' + a.rrn + ' ' + orderTime(a.confirmedAt);
+        for (const r of o.upiReviews || []) details += ' / REVIEW ' + r.reason + ' ' + r.paymentId;
+      }
       if (o.refund) {
         details += ' / UPI refund ' + o.refund.status + ' ' + fmtMoney(o.refund.amount) +
           ' ' + (o.refund.paymentReference || '') + ' ' + (o.refund.reference || '');
@@ -697,13 +703,16 @@ function renderCheckoutControls() {
     document.getElementById(id).disabled = locked;
   });
   var button = document.getElementById('place');
+  var qr = document.getElementById('payment-mode').value === 'upi';
+  document.getElementById('order-status').disabled = locked || qr;
   button.disabled = checkoutInFlight;
   button.textContent = checkoutInFlight ? 'Saving Order…' :
-    locked ? 'Retry Checkout' :
+    locked ? 'Retry Checkout' : qr ? 'Show UPI QR' :
     document.getElementById('order-status').value === 'pending' ? 'Reserve Stock' : 'Place Order & Commit Stock';
   renderCatalogTable();
 }
 
+document.getElementById('payment-mode').onchange = renderCheckoutControls;
 document.getElementById('order-status').onchange = renderCheckoutControls;
 
 document.getElementById('place').onclick = function () {
@@ -742,7 +751,10 @@ document.getElementById('place').onclick = function () {
       pendingCheckout = null;
       cartQuantities = {};
       msg.className = 'ok';
-      if (res.status === 'pending') {
+      if (res.upi) {
+        msg.textContent = 'Order #' + res.id + ' · Reopen UPI status in Order History.';
+        openUpi(res.id);
+      } else if (res.status === 'pending') {
         msg.textContent = 'Order #' + res.id + ' reserved until ' + orderTime(res.expiresAt) +
           '. Complete or cancel it in Order History.';
       } else msg.innerHTML = '<strong>Order #' + res.id + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
@@ -779,6 +791,7 @@ document.getElementById('btn-reset-orders').onclick = function () {
 var expiryLock;
 var previousName;
 function lockSession() {
+  document.getElementById('upi-dialog').close?.();
   for (const id of ['catalog-dialog', 'account-dialog', 'statement-dialog']) document.getElementById(id).close?.();
   session = null;
   document.body.className = 'locked';
@@ -790,6 +803,7 @@ function startSession(account) {
   if (previousName && previousName !== account.name) return window.location.reload();
   previousName = account.name;
   session = account;
+  if (typeof resumeUpi === 'function') resumeUpi();
   document.body.className = '';
   document.getElementById('account').textContent = account.name + ' / ' + account.role + (account.sandbox ? ' / TEST' : '');
   window.clearTimeout(expiryLock);

@@ -237,6 +237,7 @@
               <option value="completed">Completed</option>
               <option value="pending">Pending</option>
               <option value="expired">Expired</option>
+              <option value="upi-review">UPI payment exceptions</option>
               <option value="refunds">UPI refunds to review</option>
               <option value="cancelled">Cancelled</option>
             </select>
@@ -468,6 +469,15 @@
     <p class="err" role="alert" id="catalog-error"></p>
     <div id="movement-history"></div>
   </dialog>
+  <dialog id="upi-dialog" class="khata-dialog" aria-labelledby="upi-title" style="text-align:center">
+    <h2 id="upi-title">UPI · Razorpay test</h2>
+    <p id="upi-status" role="status"></p>
+    <img hidden id="upi-image" width="300" style="max-width:100%" alt="Scan to pay" referrerpolicy="no-referrer">
+    <p id="upi-expiry"></p>
+    <button hidden id="upi-retry" class="btn btn-primary">Retry with new QR</button>
+    <button class="btn btn-secondary" onclick="this.closest('dialog').close()">Close</button>
+  </dialog>
+  <script src="js/upi.js"></script>
   <script src="js/app.js"></script>
   <script src="js/khata.js"></script>
   <script src="js/catalog.js"></script>
