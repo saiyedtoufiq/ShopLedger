@@ -128,3 +128,23 @@ Follow the disposable sandbox setup above. Set RAZORPAY_WEBHOOK_SECRET in the se
 4. Check status=upi-review in the orders list for exceptions. Compare payment IDs, amounts and bank references against Razorpay before taking action. A cancelled hold can still receive a late payment until the QR closes. Handle those payments manually.
 
 Before deployment, run node --test test/upi.test.js with simulated responses. Then use the test dashboard to verify a real QR image, a test credit, signed delivery and a test refund. Repeat with delayed delivery while the POS is open, refresh the tab, and confirm one stock deduction. Let another code expire before retrying. Confirm the provider returns a bank RRN and that the QR payments endpoint and webhook payload agree. Record the results before considering live keys.
+
+## Invoice returns and partial refunds
+
+Managers and admins open **Order History → Returns** for completed sales with saved line pricing. Enter separate quantities for resellable and damaged units, enter a reason and review the amount. Use the stock-only catalog workflow only for adjustments without a refund. The two workflows cannot be mixed on one order. After an invoice return, use another return for remaining items. Full cancellation is blocked.
+
+Send POST /api/orders/:id/returns/preview with a zero-based invoice line index per selection. Multiple entries for the same line share the remaining quantity.
+
+```json
+{
+  "reason": "Two packs returned",
+  "lines": [
+    { "line": 0, "qty": 1, "resellable": true },
+    { "line": 0, "qty": 1, "resellable": false }
+  ]
+}
+```
+
+POST the same body to /api/orders/:id/returns with two additional fields. Set returnId to the preview id and amountPaise to the preview amountPaise. Supply an Idempotency-Key unique within the order and reuse it with the same body on a lost response. Review a new preview after a conflict. Line gross, discount, tax, CGST, SGST and amount in the return record are integer paise. The original invoice and GST reconciliation keep the sale figures. The printable invoice appends return and refund history.
+
+Confirm cash only when paying the refund. Khata reverses the debit and can leave a credit balance. UPI requires a confirmed QR payment and queues a pending refund. Filter Order History by UPI refunds to review, then open Returns. For POST /api/orders/:id/refund include the numeric returnId with the existing sandbox or external review action. Only that return amount and original payment are accepted. A test submission saves its provider key before sending. Repeating the action reuses that key or checks the saved provider reference. Investigate failed refunds with the provider before any replacement. Automated tests use simulated provider responses.

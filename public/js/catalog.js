@@ -47,7 +47,8 @@ function openCatalog(id, stock) {
       for (const m of data.movements.reverse()) {
         const row = document.createElement('p');
         row.textContent = [m.date, m.type, 'Physical Δ ' + m.delta + ' → ' + m.stock,
-          'Reserved Δ ' + m.held + ' → ' + m.reserved, m.reason, m.reference,
+          'Reserved Δ ' + m.held + ' → ' + m.reserved, m.damaged && 'Damaged units ' + m.damaged,
+          m.reason, m.reference,
           m.orderId && 'Order #' + m.orderId, m.staff].filter(Boolean).join(' · ');
         history.append(row);
       }

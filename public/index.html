@@ -477,6 +477,18 @@
     <button hidden id="upi-retry" class="btn btn-primary">Retry with new QR</button>
     <button class="btn btn-secondary" onclick="this.closest('dialog').close()">Close</button>
   </dialog>
+  <dialog id="return-dialog" class="khata-dialog" aria-labelledby="return-title">
+    <button class="btn btn-ghost btn-sm" onclick="this.closest('dialog').close()">Close</button>
+    <h2 id="return-title">Return items</h2>
+    <form id="return-form" style="grid-template-columns:1fr">
+      <div id="return-lines"></div>
+      <label>Reason for return<input required maxlength="500" id="return-reason"></label>
+      <button class="btn btn-primary">Review refund</button>
+    </form>
+    <p id="return-note" role="status"></p>
+    <div id="return-history"></div>
+  </dialog>
+  <script src="js/returns.js"></script>
   <script src="js/upi.js"></script>
   <script src="js/app.js"></script>
   <script src="js/khata.js"></script>

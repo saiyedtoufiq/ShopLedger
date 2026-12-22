@@ -398,7 +398,12 @@ function loadOrders() {
         if (o.upi) actions += ' <button class="btn btn-secondary" onclick="openUpi(' + o.id + ')">UPI status</button>';
         else actions += ' <button class="btn btn-secondary" onclick="completeOrder(' + o.id + ')">Complete</button>';
       }
-      if (session.role !== 'cashier' && (st === 'pending' || st === 'completed')) {
+      if (o.returns?.length) details += ' / ' + o.returns.map(r =>
+        'R' + r.id + ' ' + fmtMoney(r.amountPaise / 100) + ' ' + r.refund.status).join(' / ');
+      if (session.role !== 'cashier' && st === 'completed' && o.pricingVersion === 1 && !o.returned) {
+        actions += ' <button class="btn btn-secondary" onclick="openReturns(' + o.id + ')">Returns</button>';
+      }
+      if (session.role !== 'cashier' && !o.returns?.length && (st === 'pending' || st === 'completed')) {
         actions += ' <button class="btn btn-danger-outline" onclick="cancelOrder(' + o.id + ')">Cancel</button>';
       }
       if (st === 'cancelled') {
@@ -791,6 +796,7 @@ document.getElementById('btn-reset-orders').onclick = function () {
 var expiryLock;
 var previousName;
 function lockSession() {
+  document.getElementById('return-dialog').close?.();
   document.getElementById('upi-dialog').close?.();
   for (const id of ['catalog-dialog', 'account-dialog', 'statement-dialog']) document.getElementById(id).close?.();
   session = null;

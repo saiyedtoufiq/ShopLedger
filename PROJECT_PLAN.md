@@ -63,27 +63,29 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
 
 - [ ] **Module 5. UPI QR payments**
   - [ ] **Provider setup and payment requests**
-    - [ ] Select a provider that supports order-specific QR codes, payment status, and refunds. Use its sandbox to verify the flow before live activation.
-    - [ ] Configure merchant credentials and callback settings outside source control. Keep provider credentials on the server.
-    - [ ] Create a payment attempt for the server-calculated order total. Store the order ID, amount, provider payment ID, and QR expiry.
-  - [ ] **Cashier and customer flow**
-    - [ ] Display a scannable QR with the exact total, expiry, and current payment status at the POS.
-    - [ ] Show confirmation, failure, or expiry. Recover the latest status after refresh or a connection interruption.
-    - [ ] Allow retry on the same order once the prior attempt is confirmed failed or expired. Keep cash and khata checkout available.
-  - [ ] **Payment confirmation and exceptions**
-    - [ ] Verify provider notifications on the server and compare the payment ID, amount, and currency before marking the order paid.
-    - [ ] Save the UPI transaction reference and confirmation time. Complete the order and apply stock changes once when payment is confirmed.
-    - [ ] Check provider status when a notification is delayed. Flag amount mismatches, late payments, and multiple successful attempts for staff review.
-    - [ ] Verify successful payment, wrong amount, duplicate or out-of-order notifications, expiry, retry, and cashier recovery after refresh.
+    - [x] Select Razorpay for order-specific QR codes, payment status, and refunds.
+    - [ ] Verify the flow with Razorpay test credentials and a signed webhook before live activation. Follow the [sandbox setup](docs/API.md#upi-qr-checkout-in-razorpay-test-mode).
+    - [ ] Configure merchant test credentials and the callback URL outside source control.
+    - [x] Keep provider credentials on the server.
+    - [x] Create a payment attempt for the server-calculated order total. Store the order ID, amount, provider payment ID, and QR expiry.
+  - [x] **Cashier and customer flow**
+    - [x] Display a scannable QR with the exact total, expiry, and current payment status at the POS.
+    - [x] Show confirmation, failure, or expiry. Recover the latest status after refresh or a connection interruption.
+    - [x] Allow retry on the same order once the prior attempt is confirmed failed or expired. Keep cash and khata checkout available.
+  - [x] **Payment confirmation and exceptions**
+    - [x] Verify provider notifications on the server and compare the payment ID, amount, and currency before marking the order paid.
+    - [x] Save the UPI transaction reference and confirmation time. Complete the order and apply stock changes once when payment is confirmed.
+    - [x] Check provider status when a notification is delayed. Flag amount mismatches, late payments, and multiple successful attempts for staff review.
+    - [x] Verify with simulated Razorpay responses covering successful payment, wrong amount, duplicate or out-of-order notifications, expiry, retry, and cashier recovery after refresh.
 
-- [ ] **Module 6. Partial returns and refunds**
-  - [ ] **Return eligibility and stock**
-    - [ ] Select quantities against original order lines and limit cumulative returns to the quantities sold.
-    - [ ] Record the reason, staff member, and whether items are resellable. Restock eligible items once and record damaged stock separately.
-  - [ ] **Refund amounts and payment methods**
-    - [ ] Calculate refunds from the original line prices, allocated discounts, and GST. Cap cumulative refunds at the original amount.
-    - [ ] Record cash refunds, apply khata credits, and link UPI refunds to the original confirmed payment.
-    - [ ] Track pending, successful, and failed UPI refunds with provider references. Verify retries and keep the return and refund history linked to the original invoice.
+- [x] **Module 6. Partial returns and refunds**
+  - [x] **Return eligibility and stock**
+    - [x] Select quantities against original order lines and limit cumulative returns to the quantities sold.
+    - [x] Record the reason, staff member, and whether items are resellable. Restock eligible items once and record damaged stock separately.
+  - [x] **Refund amounts and payment methods**
+    - [x] Calculate refunds from the original line prices, allocated discounts, and GST. Cap cumulative refunds at the original amount.
+    - [x] Record cash refunds, apply khata credits, and link UPI refunds to the original confirmed payment.
+    - [x] Track pending, successful, and failed UPI refunds with provider references. Verify retries and keep the return and refund history linked to the original invoice.
 
 - [ ] **Module 7. Daily cash and UPI reconciliation**
   - [ ] **Business-day totals**

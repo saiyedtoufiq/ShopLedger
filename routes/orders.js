@@ -143,6 +143,19 @@ function transition(action, event, apply, permission) {
 transition('complete', 'ORDER_COMPLETED', orders.complete, allow('cashier', 'manager', 'admin'));
 transition('cancel', 'ORDER_CANCELLED', orders.cancel, allow('manager', 'admin'));
 
+for (const preview of [true, false]) {
+  router.post('/orders/:id/returns' + (preview ? '/preview' : ''), allow('manager', 'admin'), async (req, res, next) => {
+    try {
+      const result = await require('../lib/returns').run(req.params.id, req.body || {},
+        req.get('Idempotency-Key'), req.staff.name, preview);
+      res.json(result);
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      next(err);
+    }
+  });
+}
+
 router.post('/orders/:id/refund', allow('manager', 'admin'), async function (req, res) {
   try {
     res.json(await require('../lib/refunds').run(req.params.id, req.body, req.staff));
