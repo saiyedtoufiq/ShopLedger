@@ -632,7 +632,7 @@ function loadGstReconciliation() {
 }
 
 function showTab(which) {
-  var tabs = ['new', 'orders', 'khata', 'audit'];
+  var tabs = ['new', 'orders', 'khata', 'audit', 'daily'];
   for (var i = 0; i < tabs.length; i++) {
     var t = tabs[i];
     document.getElementById('view-' + t).style.display = (t === which) ? '' : 'none';
@@ -642,6 +642,7 @@ function showTab(which) {
     loadOrders();
     loadDashboardSummary();
   }
+  if (which === 'daily') loadDaily();
   if (which === 'new') loadProducts();
   if (which === 'khata') loadCustomersDropdown();
   if (which === 'audit') {

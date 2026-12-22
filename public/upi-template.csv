@@ -1,0 +1,3 @@
+date,kind,reference,amount
+2026-01-01,payment,pay_example,145.50
+2026-01-01,refund,rfnd_example,25.00

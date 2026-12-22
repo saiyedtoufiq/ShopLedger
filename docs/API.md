@@ -148,3 +148,18 @@ Send POST /api/orders/:id/returns/preview with a zero-based invoice line index p
 POST the same body to /api/orders/:id/returns with two additional fields. Set returnId to the preview id and amountPaise to the preview amountPaise. Supply an Idempotency-Key unique within the order and reuse it with the same body on a lost response. Review a new preview after a conflict. Line gross, discount, tax, CGST, SGST and amount in the return record are integer paise. The original invoice and GST reconciliation keep the sale figures. The printable invoice appends return and refund history.
 
 Confirm cash only when paying the refund. Khata reverses the debit and can leave a credit balance. UPI requires a confirmed QR payment and queues a pending refund. Filter Order History by UPI refunds to review, then open Returns. For POST /api/orders/:id/refund include the numeric returnId with the existing sandbox or external review action. Only that return amount and original payment are accepted. A test submission saves its provider key before sending. Repeating the action reuses that key or checks the saved provider reference. Investigate failed refunds with the provider before any replacement. Automated tests use simulated provider responses.
+
+## Daily cash and UPI reconciliation
+
+Open **Daily closing** and select an inclusive Asia/Kolkata date range. The default is today. The report is available to signed-in staff. Amounts in the API are integer paise.
+
+- GET /api/reports/daily?from=2025-01-01&to=2025-01-01 returns totals by payment mode, dated ledger entries, expectedPaise and saved counts. Omitting to selects the from day.
+- Sales use completion time, falling back to the original sale date for older records. A later cancellation retains the sale and reverses cash or khata on the cancellation day. UPI refunds use the recorded successful refund date. Khata sales are credit sales. Settlements use the receipt date and mode, even for a backdated entry.
+- Pending payments are current reservations created in the range. Open refunds are unresolved requests initiated in the range, including failed or review cases. Expand ledger activity to see their status. These are current work queues, not historical snapshots.
+- POST /api/reports/daily/close with date, countedPaise, expectedPaise and an Idempotency-Key header. Expected cash is cash sales plus cash receipts less cash refunds. Exclude opening float. The server rejects stale expectations and future dates. Each new key appends a timestamped staff count. Positive differences indicate excess cash. Later entries can change current expectations without changing past counts.
+
+### Compare a provider statement
+
+Prepare a CSV of successful INR payments and refunds for the selected dates using [the example](../public/upi-template.csv). Use date,kind,reference,amount in this order. Enter dates as YYYY-MM-DD in shop time, kind as payment or refund, reference as a payment ID, bank RRN, settlement reference or refund ID, and amount as positive rupees with up to two decimals. Preserve leading zeros. Omit thousands separators and embedded commas. Exclude failed transactions, fees and payout batches.
+
+POST /api/reports/daily/match accepts from, to and records containing date, kind, reference and amountPaise. The comparison uses exact trimmed references within each kind and flags amount or date differences, duplicate references and missing records on either side. It includes UPI khata receipts. Comparison is read-only and the statement is not saved. Recompare after refreshing or changing dates. The JSON request limit is 2 MB.

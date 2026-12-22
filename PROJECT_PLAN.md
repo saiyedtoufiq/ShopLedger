@@ -87,14 +87,14 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
     - [x] Record cash refunds, apply khata credits, and link UPI refunds to the original confirmed payment.
     - [x] Track pending, successful, and failed UPI refunds with provider references. Verify retries and keep the return and refund history linked to the original invoice.
 
-- [ ] **Module 7. Daily cash and UPI reconciliation**
-  - [ ] **Business-day totals**
-    - [ ] Use a consistent shop timezone and date range. Show completed sales, khata receipts, and refunds by payment mode.
-    - [ ] Show pending payments and refunds separately. Count khata sales and subsequent receipts in their respective totals.
-  - [ ] **Cash closing and UPI matching**
-    - [ ] Let staff record counted cash and review differences against expected cash.
-    - [ ] Match UPI payments and refunds to provider records by transaction reference and amount. Show missing, duplicated, or mismatched entries for review.
-    - [ ] Verify a full business day with cash and UPI sales, khata receipts, returns, and transactions around midnight.
+- [x] **Module 7. Daily cash and UPI reconciliation**
+  - [x] **Business-day totals**
+    - [x] Use a consistent shop timezone and date range. Show completed sales, khata receipts, and refunds by payment mode.
+    - [x] Show pending payments and refunds separately. Count khata sales and subsequent receipts in their respective totals.
+  - [x] **Cash closing and UPI matching**
+    - [x] Let staff record counted cash and review differences against expected cash.
+    - [x] Match UPI payments and refunds to provider records by transaction reference and amount. Show missing, duplicated, or mismatched entries for review.
+    - [x] Verify a full business day with cash and UPI sales, khata receipts, returns, and transactions around midnight.
 
 ## Shared use and release
 

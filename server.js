@@ -20,6 +20,7 @@ app.use(function (req, res, next) {
   next();
 });
 app.post('/api/upi/webhook', express.raw({ type: 'application/json' }), require('./routes/upi').webhook);
+app.post('/api/reports/daily/match', bodyParser.json({ limit: '2mb' }));
 app.use(bodyParser.json());
 app.use(require('./routes/session').router);
 app.use(express.static(path.join(__dirname, 'public')));

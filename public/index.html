@@ -77,6 +77,7 @@
       <a href="#khata" id="tab-khata" class="tab-link">
         Customer Khata (Credit)
       </a>
+      <a href="#daily" id="tab-daily" class="tab-link">Daily closing</a>
       <a href="#audit" id="tab-audit" class="tab-link">
         Inventory &amp; GST Audit <span class="tab-badge warn" id="badge-audit">!</span>
       </a>
@@ -368,7 +369,50 @@
       </div>
     </section>
 
-    <!-- TAB 4: INVENTORY & GST AUDIT -->
+    <!-- Daily reconciliation -->
+    <section id="view-daily" class="tab-view" style="display:none">
+      <div class="panel">
+        <div class="panel-header">
+          <div><h2 class="panel-title">Daily cash &amp; UPI reconciliation</h2>
+            <p class="panel-desc">Asia/Kolkata · Both dates included · Pending amounts are excluded from cash.</p></div>
+          <form id="daily-range" class="daily-tools">
+            <label>From<input id="daily-from" type="date" required></label>
+            <label>Through<input id="daily-to" type="date" required></label>
+            <button class="btn btn-secondary">Refresh</button>
+            <button type="button" class="btn btn-secondary" id="daily-today">Today</button>
+          </form>
+        </div>
+        <p id="daily-message" role="status"></p>
+        <div id="daily-results" hidden>
+          <div class="table-wrap" id="daily-totals"></div>
+          <div class="daily-block">
+            <h3 id="daily-expected"></h3>
+            <p class="panel-desc">Cash sales + cash khata receipts − cash refunds. Exclude opening float from the count.</p>
+            <form id="daily-close" class="daily-tools">
+              <label>Counted cash (₹)<input id="daily-count" type="number" min="0" step="0.01" required></label>
+              <output id="daily-difference"></output>
+              <button class="btn btn-primary">Record count</button>
+            </form>
+            <p id="daily-feedback" role="status"></p>
+            <div class="table-wrap" id="daily-history"></div>
+          </div>
+          <div class="daily-block">
+            <h3>Match UPI statement</h3>
+            <p class="panel-desc">Use a CSV of successful transactions for these dates, with INR amounts and payment IDs, RRNs or refund IDs.</p>
+            <form id="daily-match" class="daily-tools">
+              <label>CSV columns · date,kind,reference,amount<input id="daily-file" type="file" accept=".csv,text/csv" required></label>
+              <a href="/upi-template.csv" download>Example CSV</a>
+              <button class="btn btn-secondary">Compare</button>
+            </form>
+            <p id="daily-summary" role="status"></p>
+            <div class="table-wrap" id="daily-matches"></div>
+          </div>
+          <details class="daily-block"><summary>Ledger activity and pending items</summary>
+            <div class="table-wrap" id="daily-entries"></div>
+          </details>
+        </div>
+      </div>
+    </section>
     <section id="view-audit" class="tab-view" style="display:none">
       <div class="panel" style="margin-bottom: 20px;">
         <div class="panel-header">
@@ -491,6 +535,7 @@
   <script src="js/returns.js"></script>
   <script src="js/upi.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/daily.js"></script>
   <script src="js/khata.js"></script>
   <script src="js/catalog.js"></script>
 </body>

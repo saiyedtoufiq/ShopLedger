@@ -7,6 +7,14 @@ var pricing = require('../lib/pricing');
 var inventory = require('../lib/inventory');
 
 var router = express.Router();
+const daily = require('../lib/daily');
+const dailyTables = ['orders', 'settlements', 'auditLog'];
+
+router.get('/reports/daily', transaction.route(dailyTables, (req, db) => daily.report(db, req.query)));
+router.post('/reports/daily/close', transaction.route(dailyTables, (req, db) =>
+  daily.close(db, req.body || {}, req.staff.name, req.get('Idempotency-Key'))));
+router.post('/reports/daily/match', transaction.route(dailyTables, (req, db) =>
+  daily.match(db, req.body || {})));
 
 router.get('/reports/dashboard', transaction.route(['products', 'customers', 'orders', 'auditLog'], function (req, db) {
   return { body: {
