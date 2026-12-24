@@ -118,12 +118,15 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
 
 - [ ] **Module 10. Regression tests and rollout**
   - [ ] **Automated and manual verification**
-    - [ ] Replace the placeholder `npm test` script with repeatable tests for pricing, stock, orders, settlements, dates, payments, refunds, permissions, and migration.
-    - [ ] Run write-path checks on disposable data. Exercise POS checkout, invoice printing, cancellation, settlement, and reconciliation through their normal entry points.
-    - [ ] Run the Module 11 accessibility checks on updated screens and rerun keyboard and screen-reader tests for checkout, UPI payment, and khata settlement.
+    - [x] Verify repeatable `npm test` coverage for pricing, stock, orders, settlements, dates, payments, refunds, permissions, and migration.
+    - [x] Run write-path checks on disposable data. Exercise POS checkout, invoice printing, cancellation, settlement, and reconciliation through their normal entry points.
+    - [x] Run automated keyboard, accessibility tree, axe and viewport checks.
+    - [ ] Complete Module 11 keyboard and screen-reader checks for checkout, UPI and khata using the [manual accessibility walkthrough](docs/ROLLOUT.md#manual-keyboard-and-screen-reader-sign-off).
   - [ ] **Setup and release checks**
-    - [ ] Update the README and API reference with setup, configuration, and workflow changes, using synthetic examples.
-    - [ ] Verify a fresh install, an upgrade using a copy of existing data, and a backup restore. Complete a sandbox UPI checkout and refund before turning on live payments.
+    - [x] Update the README and API reference with setup, configuration, and workflow changes, using synthetic examples.
+    - [x] Verify a fresh install, an upgrade using a copy of existing data, and a backup restore.
+    - [x] Exercise simulated UPI checkout and refund through the POS.
+    - [ ] Complete [provider sandbox checkout and refund](docs/ROLLOUT.md#provider-test-sign-off) before turning on live payments.
 
 ## Design and accessibility
 

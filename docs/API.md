@@ -8,6 +8,17 @@ Use POST /api/login with JSON fields name and password. Keep the returned HttpOn
 
 All three roles can read business data, create and complete orders, print invoices and record settlements. Cancellation and refund submission require manager or admin. Refund approval, rejection and store exports require admin. The server identifies actors from sessions and ignores any staff names in action payloads.
 
+## Disposable release exercise
+
+Run `npm run test:browser` to exercise the UI against a temporary loopback instance. The following example uses its synthetic products and account. Use a signed-in manager session. Keep cookies and test secrets out of logs.
+
+1. Send `{"items":[{"id":1,"qty":1},{"id":2,"qty":1}],"coupon":"SAVE10"}` to `POST /api/pricing/preview`. With ₹1,300 rice and ₹700 tea, the discount should reach the ₹150 cap.
+2. Add `"paymentMode":"khata","customerId":1` to that object and send it to `POST /api/orders` with a unique Idempotency-Key. Reuse the same key and unchanged payload only when retrying that checkout. Expect 201. Use the returned ID for `GET /orders/:id/invoice` and compare the total with the preview and `GET /api/reports/gst-reconciliation`.
+3. Send `{"amount":"50.00","mode":"cash"}` to `POST /api/customers/1/settle` with a separate unique Idempotency-Key. Expect 201. Send `{"reason":"Training reversal"}` to `POST /api/orders/:id/cancel`. Verify the original stock, ₹50 account credit and a single reversal.
+4. Check `GET /api/activity?action=cancelled` for the manager and reason. A cashier must receive 403 for this endpoint and for cancellation. Only an administrator can download the full store.
+
+For the separate provider test, see [UPI QR checkout](#upi-qr-checkout-in-razorpay-test-mode) and [release sign-off](ROLLOUT.md). A simulated refund is insufficient for provider sign-off.
+
 ## Catalog and pricing
 
 | Method and path | Parameters | Success response |

@@ -13,11 +13,12 @@
     <label for="staff-name">Username</label>
     <input id="staff-name" autocomplete="username" required maxlength="48">
     <label for="staff-password">Password</label>
-    <input id="staff-password" type="password" autocomplete="current-password" required maxlength="256">
+    <input id="staff-password" aria-describedby="signin-error" type="password" autocomplete="current-password" required maxlength="256">
     <button class="btn btn-primary">Sign in</button>
     <div id="signin-error" role="alert"></div>
     <small>First use? Run <code>Setup-Admin.cmd</code> on the server and choose an 8 to 12 character password.</small>
   </form>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -41,7 +42,7 @@
     </div>
   </header>
 
-  <main class="container">
+  <main id="main" tabindex="-1" class="container">
     <!-- KPI Summary Row -->
     <section class="kpi-grid" id="kpi-strip">
       <div class="kpi-card">
@@ -68,7 +69,7 @@
 
     <!-- Navigation Tabs -->
     <nav class="tabs-bar" id="tabs">
-      <a href="#new" id="tab-new" class="tab-link active">
+      <a href="#new" id="tab-new" aria-current="page" class="tab-link active">
         New Order (POS)
       </a>
       <a href="#orders" id="tab-orders" class="tab-link">
@@ -95,6 +96,7 @@
               <p class="panel-desc">Select quantities to add items to the current bill. GST is calculated per HSN slab.</p>
             </div>
             <div class="search-box">
+              <label for="pos-search">Search catalog</label>
               <input type="text" id="pos-search" placeholder="Search item, SKU, category, or HSN...">
             </div>
           </div>
@@ -163,13 +165,13 @@
             <div class="form-group">
               <label for="coupon">Promo / Coupon Code</label>
               <div class="coupon-input-row">
-                <input id="coupon" type="text" placeholder="e.g. SAVE10, FLAT50">
+                <input id="coupon" aria-describedby="coupon-feedback" type="text" placeholder="e.g. SAVE10, FLAT50">
               </div>
               <div class="promo-chips" id="promo-chips">
-                <span class="promo-chip" data-code="SAVE10" title="10% off above ₹500 (max ₹150)">SAVE10</span>
-                <span class="promo-chip" data-code="FLAT50" title="Flat ₹50 off above ₹300">FLAT50</span>
-                <span class="promo-chip" data-code="WELCOME" title="5% off welcome promo">WELCOME</span>
-                <span class="promo-chip" data-code="WHOLESALE15" title="15% off above ₹2000 (max ₹400)">WHOLESALE15</span>
+                <button type="button" class="promo-chip" data-code="SAVE10" title="10% off above ₹500 (max ₹150)">SAVE10</button>
+                <button type="button" class="promo-chip" data-code="FLAT50" title="Flat ₹50 off above ₹300">FLAT50</button>
+                <button type="button" class="promo-chip" data-code="WELCOME" title="5% off welcome promo">WELCOME</button>
+                <button type="button" class="promo-chip" data-code="WHOLESALE15" title="15% off above ₹2000 (max ₹400)">WHOLESALE15</button>
               </div>
               <div id="coupon-feedback" class="field-hint" role="status"></div>
               <button type="button" id="retry-preview" class="btn btn-ghost btn-sm" hidden>Retry Preview</button>
@@ -202,7 +204,7 @@
                 </div>
                 <div class="cart-row grand-row">
                   <span>Net Payable Total</span>
-                  <span id="preview-total">₹0.00</span>
+                  <span id="preview-total" aria-live="polite" aria-atomic="true">₹0.00</span>
                 </div>
               </div>
             </div>

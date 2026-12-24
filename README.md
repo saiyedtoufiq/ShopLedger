@@ -4,11 +4,12 @@ ShopLedger is an internal point-of-sale and ledger app for Corner Shop Kirana & 
 
 ## Run locally
 
-Use Node.js 22.13 or later and npm. From the repository root run the following commands. For a new installation without staff accounts, run `node lib/staff.js USERNAME admin --first` before starting the server. Existing staff keep their credentials.
+Use Node.js 22.13 or later and npm. From the repository root run the following commands. For a new installation without staff accounts, run `node lib/staff.js USERNAME admin --first` before starting the server. Skip the first-account command on an upgrade. Existing staff keep their credentials.
 
 ```sh
-npm install
+npm ci
 npm run db:migrate
+node lib/staff.js USERNAME admin --first
 npm start
 ```
 
@@ -50,6 +51,8 @@ See the [refund workflow](docs/API.md#refund-verification) for manual verificati
 | New Order (POS) | Find products by name, SKU, category, or HSN. Add quantities, preview discounts and GST, and record cash, UPI, or khata sales. |
 | Order History | Search by ID, customer or coupon. Filter by status and inclusive dates. Complete reservations, cancel orders, or record external UPI refunds. See the [order workflow](docs/API.md#reservations-and-full-cancellations). |
 | Customer Khata | Manage accounts, settle outstanding balances including archived accounts, and print or download [dated statements](docs/API.md#customer-accounts-and-statements). |
+| Activity | Managers and administrators can search by actor, action, record and inclusive Indian dates. |
+| Daily closing | Check cash counts and compare payment references against the daily statement. |
 | Inventory & GST Audit | Compare physical, reserved, and sellable stock. Compare stored order totals with recalculated invoice figures. |
 
 Shop details, GST settings, and coupon definitions live in `config.js`. The page header and preset coupon chips also have display values in `public/index.html`.
@@ -63,6 +66,20 @@ Shop details, GST settings, and coupon definitions live in `config.js`. The page
 | `lib/` | Sequelize repositories, inventory, orders, ledger, pricing, tax, coupons, dates, invoices, and reports |
 | `public/` | HTML, CSS, and vanilla JavaScript served directly by Express |
 | `data/shopledger.sqlite` | Default SQLite database |
+
+## Release verification
+
+Run the following commands from a clean installation. The first two use disposable data. The last one requires an existing SQLite database and opens the source read-only. The recovery check requires the built-in SQLite backup API. Node 22.23.0 was tested.
+
+```sh
+npm test
+npm run test:browser
+npm run test:recovery -- data/shopledger.sqlite
+```
+
+The browser suite uses installed Edge by default. Set CHROME_PATH to a Chromium executable to override it. Keep development dependencies installed for the browser suite. The suite simulates UPI and does not need provider credentials.
+
+Follow the [rollout checklist](docs/ROLLOUT.md) for keyboard and screen-reader verification, restored-data checks and the provider-backed UPI test. Only a separate synthetic store with sandbox enabled, Razorpay test keys and a webhook secret can issue test QR codes. Keep live payments disabled.
 
 ## Development
 

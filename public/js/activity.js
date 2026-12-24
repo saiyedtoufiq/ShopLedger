@@ -29,7 +29,7 @@ function loadActivity(page = 1, refresh = true) {
         row.insertCell().textContent = value || '—';
       }
     }
-    message.textContent = result.total ? result.total + ' events · Page ' + page : 'No matching activity.';
+    message.textContent = result.total ? result.total + (result.total === 1 ? ' event' : ' events') + ' · Page ' + page : 'No matching activity.';
     activityPrev.disabled = page === 1;
     activityNext.disabled = page * 50 >= result.total;
     activityPrev.onclick = () => loadActivity(page - 1, false);

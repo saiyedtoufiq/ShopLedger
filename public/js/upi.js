@@ -8,6 +8,7 @@ function resumeUpi() {
 }
 
 function openUpi(id) {
+  const trigger = document.activeElement;
   const key = 'upi:' + session.name;
   sessionStorage.setItem(key, id);
   const version = ++upiVersion;
@@ -20,11 +21,26 @@ function openUpi(id) {
   expiry.textContent = '';
   document.getElementById('upi-title').textContent = 'Test UPI #' + id;
   status.textContent = 'Checking payment…';
+  // During polling the Close button may be the only available action.
+  upiDialog.onkeydown = event => {
+    if (event.key !== 'Tab') return;
+    const actions = upiDialog.querySelectorAll('button:not([hidden]):enabled');
+    const first = actions[0], last = actions[actions.length - 1];
+    if (first && document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  };
   upiDialog.showModal();
   upiDialog.onclose = function () {
     clearTimeout(timer);
     clearTimeout(hide);
-    if (session) sessionStorage.removeItem(key);
+    if (!session || version !== upiVersion) return;
+    sessionStorage.removeItem(key);
+    if (trigger?.isConnected && trigger !== document.body) trigger.focus();
+    else if (document.getElementById('view-orders').style.display !== 'none') {
+      document.getElementById('tab-orders').focus();
+    } else document.getElementById('place').focus();
   };
 
   function refresh(previous) {

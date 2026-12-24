@@ -14,8 +14,16 @@ paymentButton.onclick = function () {
   message.className = 'err';
   if (!payment) {
     const [id, amount, date, mode, reference, note] = paymentFields.map(name => paymentField(name).value);
-    if (!id || !date || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
-      message.textContent = 'Select an account and date, then enter a positive amount with up to two decimal places.';
+    for (const name of ['customer', 'amount', 'date']) {
+      paymentField(name).removeAttribute('aria-invalid');
+      paymentField(name).removeAttribute('aria-describedby');
+    }
+    if (!id || !date || !paymentField('date').validity.valid || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+      const field = paymentField(!id ? 'customer' : !date || !paymentField('date').validity.valid ? 'date' : 'amount');
+      message.textContent = 'Select an account and a date through today, then enter a positive amount with up to two decimal places.';
+      field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-describedby', 'khata-msg');
+      field.focus();
       return;
     }
     payment = { id, key: requestKey(), body: { amount, date, mode, reference, note } };

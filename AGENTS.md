@@ -3,7 +3,7 @@
 ## Start and verify
 
 - From the repository root, run `npm install` and `npm start`. The default URL is `http://localhost:3000`. Set `PORT` to use another port.
-- Use `node --check <file.js>` for JavaScript syntax checks. The `npm test` script currently exits with a placeholder error.
+- Use `node --check <file.js>` for JavaScript syntax checks. Run `npm test` for disposable regression tests. See README.md for browser and recovery checks.
 - Use a disposable copy of the repository for checks that create or cancel an order or record a settlement. The store path is relative to `lib/store.js`, so changing the working directory alone still targets the original file.
 - For read-only HTTP smoke checks, load `/`, `/api/products`, `/api/customers`, `/api/orders`, and `/api/reports/dashboard`.
 - For billing changes, compare cart preview, saved order, printable invoice, and GST reconciliation. Include mixed HSN rates and a capped coupon when relevant. For stock or khata changes, check persisted quantity and balance changes after creation, cancellation, and settlement. For date changes, include orders across month and year boundaries.

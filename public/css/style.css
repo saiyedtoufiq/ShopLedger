@@ -352,7 +352,7 @@ body {
 .sku-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
-  color: #64748b;
+  color: #475569;
   background: #f1f5f9;
   padding: 1px 5px;
   border-radius: 4px;
@@ -874,3 +874,26 @@ body {
 #daily-message:not(:empty) { padding:16px; }
 #daily-difference { padding:8px; font-weight:600; }
 #view-daily .exception { background:#fff7ed; color:#9a3412; }
+
+.locked .skip-link { display:none; }
+.skip-link { position:absolute; left:12px; top:-100px; z-index:60; background:white; padding:12px; }
+.skip-link:focus { top:8px; }
+:focus-visible { outline:3px solid #1d4ed8; outline-offset:2px; box-shadow:0 0 0 2px white; }
+:where(input, select, button, a) { scroll-margin-block:110px 24px; }
+.promo-chip, .qty-btn { min-height:28px; min-width:28px; }
+#view-activity .daily-tools, #activity-message { margin:16px; }
+#activity-prev, #activity-next { margin:12px; }
+#activity-rows td { white-space:normal; overflow-wrap:anywhere; min-width:120px; }
+@media (max-width: 800px) {
+  .topbar { position:static; }
+  .topbar-inner, .panel-header { flex-wrap:wrap; }
+  .topbar-meta, .panel-header > *, .search-box, #pos-search { min-width:0; max-width:100%; }
+  .topbar-meta > *, .kpi-card { white-space:normal; overflow-wrap:anywhere; }
+  .container { padding:0 10px; }
+}
+@media (max-width: 520px) {
+  .kpi-grid, .form-row { grid-template-columns:1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition:none !important; animation:none !important; }
+}

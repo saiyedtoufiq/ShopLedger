@@ -191,6 +191,10 @@ test('POS ignores stale previews and retries the same bill after a lost response
   context.window.stepQty(1, 1);
   assert.equal(quantity.value, 0);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/khata.js'), 'utf8'), context);
+  for (const id of ['settle-customer', 'settle-amount', 'settle-date']) {
+    element(id).removeAttribute = name => delete element(id)[name];
+  }
+  element('settle-date').validity = { valid: true };
   element('settle-customer').value = '1';
   element('settle-mode').value = 'upi';
   element('settle-reference').value = 'PAY-1';

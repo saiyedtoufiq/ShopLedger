@@ -1,0 +1,192 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { once } = require('node:events');
+const { chromium } = require('playwright-core');
+
+test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UPI refund', async t => {
+  const root = path.resolve(__dirname, '..');
+  const dir = fs.mkdtempSync(path.join(__dirname, 'browser-'));
+  let browser, server, store;
+  t.after(async () => {
+    await browser?.close();
+    if (server?.listening) await new Promise(resolve => server.close(resolve));
+    await store?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  for (const name of ['server.js', 'config.js', 'lib', 'routes', 'public'])
+    fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  const local = name => require(path.join(dir, name));
+  fs.mkdirSync(path.join(dir, 'data'));
+  fs.writeFileSync(path.join(dir, 'data/db.json'), JSON.stringify({
+    sandbox: true,
+    products: [
+      { id: 1, name: 'Sample rice', category: 'Grains', sku: 'S1', hsn: '1006', price: 1300, stock: 5 },
+      { id: 2, name: 'Sample tea', category: 'Drinks', sku: 'S2', hsn: '0902', price: 700, stock: 4 }
+    ], customers: [{ id: 1, name: 'Sample account', creditLimit: 5000 }]
+  }));
+  Object.assign(process.env, { SHOPLEDGER_HTTPS: '0', RAZORPAY_KEY_ID: 'rzp_test_local',
+    RAZORPAY_KEY_SECRET: 'simulation', RAZORPAY_WEBHOOK_SECRET: 'simulation' });
+  Object.assign(local('config').database, { client: 'sqlite', storage: path.join(dir, 'data/test.sqlite') });
+  store = local('lib/store');
+  const password = require('node:crypto').randomUUID().slice(0, 12);
+  await local('lib/staff').setAccount('Desk', 'manager', password);
+  let qr, payment;
+  t.mock.method(local('lib/razorpay'), 'request', async (route, body) => {
+    if (route === 'payments/qr_codes') {
+      qr = { ...body, id: 'qr_test', status: 'active', image_url: 'https://example.invalid/qr' };
+      return qr;
+    }
+    if (route === 'payments/qr_codes/qr_test') return qr;
+    if (route.endsWith('/payments?count=100')) return { items: payment ? [payment] : [] };
+    if (route === 'payments/pay_test') return payment;
+    if (route === 'payments/pay_test/refund') return { id: 'rfnd_test', payment_id: payment.id,
+      currency: 'INR', amount: body.amount, status: 'processed' };
+    throw Error('Unexpected provider request');
+  });
+  server = local('server').listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  browser = await chromium.launch(process.env.CHROME_PATH ?
+    { executablePath: process.env.CHROME_PATH } : { channel: 'msedge' });
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  const failures = new Set();
+  page.on('pageerror', e => failures.add(e.message));
+  await page.route('https://example.invalid/qr', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>' }));
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  async function audit(name, target = page) {
+    if (!await target.evaluate(() => Boolean(window.axe))) await target.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+    const problems = await target.evaluate(async () => {
+      const result = await window.axe.run({ runOnly: { type: 'tag', values:
+        ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } });
+      return result.violations.map(v => v.id + ' ' + v.nodes.slice(0, 5).map(n => n.target.join(' ') +
+        (v.id === 'color-contrast' ? ' ' + n.any[0]?.data?.fgColor : '')).join(', '));
+    });
+    for (const issue of problems) failures.add(name + ' ' + issue);
+    if (target === page) {
+      for (const width of [320, 768, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1))
+          failures.add(name + ' overflow ' + width);
+      }
+    }
+    console.log('Checked', name, ...problems);
+  }
+  const press = selector => page.locator(selector).press('Enter');
+  const wait = selector => page.locator(selector).waitFor();
+  const submit = async (selector, endpoint, code = 200) => {
+    const [result] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith(endpoint) && r.request().method() === 'POST'),
+      press(selector)
+    ]);
+    assert.equal(result.status(), code, endpoint);
+    return result.json();
+  };
+  await audit('Sign in');
+  await page.fill('#staff-name', 'Desk');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type(password);
+  await page.keyboard.press('Enter');
+  await wait('#qty-1');
+  await page.focus('#pos-search');
+  for (let i = 0; i < 10 && !(await page.locator('#qty-1:focus').count()); i++) await page.keyboard.press('Tab');
+  assert.equal(await page.locator('#qty-1:focus-visible').count(), 1);
+  assert.match(await page.locator('#qty-1').ariaSnapshot(), /spinbutton "Quantity for Sample rice"/);
+  await page.keyboard.press('ArrowUp');
+  await page.press('#qty-2', 'ArrowUp');
+  await page.fill('#coupon', 'SAVE10');
+  await page.selectOption('#customer-select', '1');
+  await page.selectOption('#payment-mode', 'khata');
+  await wait('#preview-discount:has-text("150.00")');
+  await audit('Checkout');
+  assert.equal(+(await page.textContent('#preview-discount')).replace(/[^0-9.]/g, ''), 150);
+  const preview = await page.textContent('#preview-total');
+  const order = await submit('#place', '/api/orders', 201);
+  assert.equal(Number(preview.replace(/[^0-9.]/g, '')), order.total);
+  const [invoice] = await Promise.all([page.waitForEvent('popup'), press('#msg a')]);
+  await invoice.waitForLoadState();
+  assert.ok((await invoice.textContent('.grand')).includes(order.total.toFixed(2)));
+  await invoice.evaluate(() => { window.print = () => { window.printRequested = true; }; });
+  await invoice.press('.btn-print', 'Enter');
+  assert.equal(await invoice.evaluate(() => window.printRequested), true);
+  await audit('Invoice', invoice);
+  await invoice.emulateMedia({ media: 'print' });
+  assert.equal(await invoice.locator('.btn-print').isVisible(), false);
+  assert.ok((await invoice.pdf({ format: 'A4' })).length > 1000);
+  await invoice.close();
+  await press('#tab-audit');
+  await wait('#recon-table tbody tr');
+  assert.match(await page.textContent('#recon-table tbody'), /Matched/);
+  await audit('GST');
+  await press('#tab-khata');
+  await page.selectOption('#settle-customer', '1');
+  await page.press('#settle-customer', 'Tab');
+  assert.equal(await page.locator('#settle-amount:focus-visible').count(), 1);
+  await press('#btn-record-settlement');
+  assert.equal(await page.locator('#settle-amount:focus[aria-invalid="true"][aria-describedby="khata-msg"]').count(), 1);
+  await page.keyboard.type('50');
+  await page.selectOption('#settle-mode', 'cash');
+  await audit('Khata');
+  await submit('#btn-record-settlement', '/api/customers/1/settle', 201);
+  assert.equal((await store.read()).customers[0].balance, order.total - 50);
+  await wait('#khata-msg:has-text("Updated balance")');
+  assert.match(await page.locator('#khata-msg').ariaSnapshot(), /status.*Updated balance/s);
+  await press('#customers-table button[onclick="showStatement(1)"]');
+  await wait('#statement-content a[target="_blank"]');
+  const [statement] = await Promise.all([
+    page.waitForEvent('popup'), press('#statement-content a[target="_blank"]')
+  ]);
+  await statement.waitForLoadState();
+  assert.ok((await statement.textContent('table')).includes((order.total - 50).toFixed(2)));
+  await audit('Statement', statement);
+  assert.ok((await statement.pdf({ format: 'A4' })).length > 1000);
+  await statement.close();
+  await page.keyboard.press('Escape');
+  async function cancel(id) {
+    await press('#tab-orders');
+    const button = 'button[onclick="cancelOrder(' + id + ')"]';
+    await wait(button);
+    page.once('dialog', dialog => dialog.accept('Test cancellation'));
+    await submit(button, '/api/orders/' + id + '/cancel');
+  }
+  await cancel(order.id);
+  await wait('#orders .cancelled');
+  await audit('Orders');
+  assert.equal((await store.read()).customers[0].balance, -50);
+  await press('#tab-new');
+  await page.fill('#coupon', '');
+  await page.selectOption('#payment-mode', 'upi');
+  await page.press('#qty-1', 'ArrowUp');
+  const upi = await submit('#place', '/api/orders', 201);
+  await wait('#upi-image');
+  await audit('UPI');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('#upi-dialog :focus-visible').count(), 1);
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.locator('#upi-dialog :focus-visible').count(), 1);
+  payment = { id: 'pay_test', amount: qr.payment_amount, currency: 'INR', method: 'upi', status: 'captured',
+    captured: true, amount_refunded: 0, acquirer_data: { rrn: '123' }, created_at: Math.floor(Date.now()/1000) };
+  await wait('#upi-status:has-text("Payment confirmed")');
+  assert.match(await page.locator('#upi-dialog').ariaSnapshot(), /dialog.*Test UPI.*status.*Payment confirmed/s);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#upi-dialog', { state: 'hidden' });
+  await wait('#place:focus');
+  await cancel(upi.id);
+  page.once('dialog', dialog => dialog.accept());
+  const refund = await submit('button[onclick="sandboxRefund(' + upi.id + ')"]', '/api/orders/' + upi.id + '/refund');
+  assert.equal(refund.refund.status, 'refunded');
+  await press('#tab-activity');
+  await wait('#activity-rows tr:has-text("REFUND_REFUNDED")');
+  await audit('Activity');
+  await page.fill('#activity-filters input[name="action"]', 'refund_refunded');
+  await press('#activity-filters button:first-of-type');
+  await wait('#activity-message:has-text("1 event ·")');
+  assert.equal(await page.locator('#activity-rows tr').count(), 1);
+  await press('#tab-daily');
+  await audit('Daily');
+  assert.deepEqual((await store.read()).products.map(p => p.stock), [5, 4]);
+  assert.deepEqual([...failures], []);
+});

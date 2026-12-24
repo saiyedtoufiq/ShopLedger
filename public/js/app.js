@@ -144,9 +144,9 @@ function renderCatalogTable() {
       '<td class="r"><span id="stock-' + Number(p.id) + '">' + stockBadge(sellable, curQty, p.reorderLevel) + '</span>' + reservedNote + '</td>' +
       '<td class="c">' +
       '<div class="qty-stepper">' +
-      '<button type="button" class="qty-btn"' + (pendingCheckout || !curQty ? ' disabled' : '') + ' onclick="stepQty(' + Number(p.id) + ', -1)">-</button>' +
-      '<input type="number" min="0" max="' + Number(sellable) + '" step="1" value="' + Number(curQty) + '" id="qty-' + Number(p.id) + '"' + disabled + ' oninput="onQtyInput(' + Number(p.id) + ', this.value)" onblur="this.value = cartQuantities[' + Number(p.id) + '] || 0">' +
-      '<button type="button" class="qty-btn"' + (pendingCheckout || curQty >= sellable ? ' disabled' : '') + ' onclick="stepQty(' + Number(p.id) + ', 1)">+</button>' +
+      '<button type="button" class="qty-btn" aria-label="Decrease quantity for ' + orderText(p.name) + '"' + (pendingCheckout || !curQty ? ' disabled' : '') + ' onclick="stepQty(' + Number(p.id) + ', -1)">-</button>' +
+      '<input aria-label="Quantity for ' + orderText(p.name) + '" type="number" min="0" max="' + Number(sellable) + '" step="1" value="' + Number(curQty) + '" id="qty-' + Number(p.id) + '"' + disabled + ' oninput="onQtyInput(' + Number(p.id) + ', this.value)" onblur="this.value = cartQuantities[' + Number(p.id) + '] || 0">' +
+      '<button type="button" class="qty-btn" aria-label="Increase quantity for ' + orderText(p.name) + '"' + (pendingCheckout || curQty >= sellable ? ' disabled' : '') + ' onclick="stepQty(' + Number(p.id) + ', 1)">+</button>' +
       '</div>' +
       '</td>' +
       '</tr>';
@@ -637,6 +637,7 @@ function showTab(which) {
   for (var i = 0; i < tabs.length; i++) {
     var t = tabs[i];
     document.getElementById('view-' + t).style.display = (t === which) ? '' : 'none';
+    document.getElementById('tab-' + t).ariaCurrent = t === which ? 'page' : null;
     document.getElementById('tab-' + t).className = (t === which) ? 'tab-link active' : 'tab-link';
   }
   if (which === 'orders') {
