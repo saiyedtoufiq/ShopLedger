@@ -108,7 +108,11 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   await staff.setAccount('Till', 'cashier', password);
   await staff.setAccount('Reviewer', 'admin', password);
   assert.equal((await post('/api/login', { name: 'Clerk', password: 'bad' })).status, 401);
+  assert.equal((await request('/api/activity')).status, 401);
   await login('Till');
+  assert.equal((await request('/api/activity')).status, 403);
+  assert.equal((await post('/api/products/1/movements', {})).status, 403);
+  assert.deepEqual((await (await request('/api/reports/dashboard')).json()).recentAudit, []);
   assert.equal((await post('/api/customers', { name: 'Sample' })).status, 403);
   assert.equal((await post('/api/products', {})).status, 403);
   assert.equal((await post('/api/orders/1/cancel', { staff: 'Reviewer', reason: 'X' })).status, 403);
@@ -118,6 +122,8 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   assert.equal((await post('/api/logout', {})).status, 200);
   assert.equal((await request('/api/orders')).status, 401);
   await login('Clerk');
+  assert.equal((await request('/api/admin/export')).status, 403);
+  assert.equal((await request('/api/activity')).status, 200);
   for (const url of ['/', '/api/products', '/api/customers', '/api/orders', '/api/reports/dashboard']) {
     const response = await request(url);
     assert.equal(response.status, 200);
@@ -550,6 +556,34 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.match(text, /Closing balance.*50.00/);
     assert.match(text, /'=test/);
     assert.match(text, /Bank-1/);
+  });
+
+  await t.test('activity retains staff, reasons and records across pages and IST dates', async () => {
+    const search = async query => {
+      const response = await request('/api/activity?' + query);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const cancellation = await search('actor=clerk&action=order_cancelled&record=Order%20%2392');
+    assert.equal(cancellation.total, 1);
+    assert.equal(cancellation.entries[0].reason, 'Duplicate');
+    assert.ok(Date.parse(cancellation.entries[0].ts));
+    assert.equal((await search('actor=Forged')).total, 0);
+    assert.equal((await search('action=refund_refunded&record=92')).entries[0].actor, 'Reviewer');
+    assert.equal((await search('action=store_exported')).total, 1);
+    assert.equal((await search('action=statement_exported')).total, 2);
+    assert.equal((await search('action=product_movement')).entries[0].reason, 'Test stock');
+    assert.equal((await search('action=khata_settlement')).entries[0].reason, '=test');
+    assert.equal((await request('/api/activity?from=2025-02-29')).status, 400);
+    await store.transaction(db => {
+      for (let i = 0; i < 101; i++) store.appendAudit(db, 'SAMPLE', String(i));
+      db.auditLog[0].ts = '2024-12-31T18:30:00Z';
+      db.auditLog[1].ts = '2024-12-31T18:29:59Z';
+    }, ['auditLog']);
+    assert.equal((await search('action=sample&page=3')).entries[0].details, '0');
+    assert.equal((await search('action=store_exported')).total, 1);
+    const day = await search('from=2025-01-01&to=2025-01-01&action=sample');
+    assert.deepEqual(day.entries.map(e => e.details), ['100']);
   });
 
   await t.test('credential rotation and expiry invalidate existing sessions', async t => {

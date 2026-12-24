@@ -26,7 +26,7 @@ function change(action) {
       if (result.error) return { status: 400, body: result };
       customer = result.customer;
     }
-    store.appendAudit(db, 'CUSTOMER_' + action.toUpperCase(), req.staff.name + ' / Account #' + customer.id);
+    store.appendAudit(db, 'CUSTOMER_' + action.toUpperCase(), customer.name, req.staff.name, 'Account #' + customer.id);
     return { status: current ? 200 : 201, body: customer };
   });
 }
@@ -41,15 +41,19 @@ router.post('/customers/:id/settle', transaction.route(['customers', 'settlement
     { date, reference, key: req.get('Idempotency-Key'), staff: req.staff.name });
   if (!result.ok) return { status: result.status || 400, body: { error: result.error } };
   if (!result.replay) store.appendAudit(db, 'KHATA_SETTLEMENT',
-    req.staff.name + ' / Account #' + result.customer.id + ' / Payment #' + result.settlement.id + ' ₹' + result.settlement.amount);
+    result.settlement.mode + ' ' + result.settlement.amount + ' INR / ' + result.settlement.reference,
+    req.staff.name, 'Account #' + result.customer.id + ' / Payment #' + result.settlement.id, result.settlement.note);
   return { status: 201, body: result };
 }));
 
-router.get('/customers/:id/statement', transaction.route(['customers', 'orders', 'settlements'], (req, db) => {
+router.get('/customers/:id/statement', transaction.route(['customers', 'orders', 'settlements', 'auditLog'], (req, db) => {
   const customer = ledger.findCustomer(db, req.params.id);
   if (!customer) return { status: 404, body: { error: 'Unknown customer.' } };
   const report = statement.build(db, customer, req.query);
   if (report.error) return { status: 400, body: report };
+  if (['csv', 'print'].includes(req.query.format)) {
+    store.appendAudit(db, 'STATEMENT_EXPORTED', req.query.format, req.staff.name, 'Account #' + customer.id);
+  }
   if (req.query.format === 'print') return { html: statement.print(report) };
   if (req.query.format === 'csv') return { csv: statement.csv(report), filename: 'statement-' + customer.id + '.csv' };
   return { body: report };

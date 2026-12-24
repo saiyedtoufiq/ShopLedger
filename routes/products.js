@@ -78,8 +78,12 @@ function change(action) {
       result = catalog.save(db, p, body, req.staff.name);
     }
     if (result.error) return { status: result.status || 400, body: { error: result.error } };
-    store.appendAudit(db, 'PRODUCT_' + action.toUpperCase(), req.staff.name + ' / ' + result.product.sku);
     const { movements, ...product } = result.product;
+    const move = action === 'movement' ? movements.at(-1) : null;
+    const details = move ? [move.type, move.qty, 'delta ' + move.delta, move.reference].join(' / ') : product.name;
+    store.appendAudit(db, 'PRODUCT_' + action.toUpperCase(), details, req.staff.name,
+      'Product #' + product.id + ' / ' + product.sku + (move?.orderId ? ' / Order #' + move.orderId : ''),
+      move?.reason);
     return { status: action === 'create' ? 201 : 200,
       body: { ...product, sellable: inventory.getSellableStock(product) } };
   });

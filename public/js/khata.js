@@ -106,7 +106,7 @@ function showStatement(id) {
       const rows = s.entries.map(e => '<tr><td>' + orderText(e.date) + '</td><td>' + orderText(e.type) +
         '</td><td>' + orderText(e.reference) + '<div class="prod-cat">' + orderText([e.mode, e.note].filter(Boolean).join(' · ')) +
         '</div></td><td class="r">' + fmtMoney(e.amount) + '</td><td class="r">' + fmtMoney(e.balance) + '</td></tr>');
-      content.innerHTML = '<p>' + (s.from || 'Beginning') + ' – ' + (s.to || 'Present') +
+      content.innerHTML = '<p>' + orderText(s.from || 'Beginning') + ' – ' + orderText(s.to || 'Present') +
         ' · Opening ' + fmtMoney(s.openingBalance) + ' · Sales ' + fmtMoney(s.sales) + ' · Reversals ' +
         fmtMoney(s.reversals) + ' · Settlements ' + fmtMoney(s.settlements) + '</p>' +
         (s.unitemizedBalance ? '<p>Opening includes ' + fmtMoney(s.unitemizedBalance) + ' without matching historical entries.</p>' : '') +
@@ -114,8 +114,8 @@ function showStatement(id) {
         '<th class="r">Change</th><th class="r">Balance</th></tr></thead><tbody>' +
         (rows.join('') || '<tr><td colspan="5">No entries in this period.</td></tr>') +
         '</tbody></table></div><p><strong>Closing balance ' + fmtMoney(s.closingBalance) + '</strong></p>' +
-        '<a class="btn btn-secondary" target="_blank" rel="noopener" href="' + url + '&format=print">Print / Save PDF</a> ' +
-        '<a class="btn btn-primary" href="' + url + '&format=csv">Download CSV</a>';
+        '<a class="btn btn-secondary" target="_blank" rel="noopener" href="' + orderText(url) + '&amp;format=print">Print / Save PDF</a> ' +
+        '<a class="btn btn-primary" href="' + orderText(url) + '&amp;format=csv">Download CSV</a>';
     });
   }
   form.onsubmit = event => { event.preventDefault(); refresh(); };

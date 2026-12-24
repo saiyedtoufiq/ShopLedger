@@ -119,7 +119,7 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
   if (key !== undefined) {
     db.checkoutRequests[key] = { fingerprint: fingerprint, order: order };
   }
-  store.appendAudit(db, 'ORDER_CREATED', req.staff.name + ' / Order #' + order.id + ' (' + customerName + ') ₹' + order.total.toFixed(2));
+  store.appendAudit(db, 'ORDER_CREATED', customerName + ' / ' + order.total.toFixed(2) + ' INR', req.staff.name, 'Order #' + order.id);
 
   return { status: 201, body: order };
 }));
@@ -135,7 +135,7 @@ function transition(action, event, apply, permission) {
     var result = apply(db, id, reason, req.staff.name);
     if (!result.ok) return { status: 409, body: { error: result.error } };
     if (action === 'complete') result.order.completedBy = req.staff.name;
-    store.appendAudit(db, event, 'Order #' + id + ' ' + req.staff.name + ' ' + reason);
+    store.appendAudit(db, event, result.order.status, req.staff.name, 'Order #' + result.order.id, reason);
     return { body: result.order };
   }));
 }

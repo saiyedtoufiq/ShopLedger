@@ -127,3 +127,10 @@ test('reports signed differences from the legacy ledger without modifying the or
   assert.match(invoice.render(taxOnly), /Order #43.*GST -₹1\.00/);
   assert.deepEqual(db, before);
 });
+
+test('invoice treats saved markup as text in the title, customer and item rows', () => {
+  const text = '</title><img src=x>';
+  const html = invoice.render({ id: text, customer: text, items: [{ ...cases[0].items[0], name: text }] });
+  assert.doesNotMatch(html, /<img/i);
+  assert.match(html, /&lt;\/title&gt;&lt;img src=x&gt;/);
+});

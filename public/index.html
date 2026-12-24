@@ -77,6 +77,7 @@
       <a href="#khata" id="tab-khata" class="tab-link">
         Customer Khata (Credit)
       </a>
+      <a href="#activity" id="tab-activity" class="tab-link" style="display:none">Activity</a>
       <a href="#daily" id="tab-daily" class="tab-link">Daily closing</a>
       <a href="#audit" id="tab-audit" class="tab-link">
         Inventory &amp; GST Audit <span class="tab-badge warn" id="badge-audit">!</span>
@@ -370,6 +371,31 @@
     </section>
 
     <!-- Daily reconciliation -->
+    <section id="view-activity" class="tab-view" style="display:none">
+      <div class="panel">
+        <div class="panel-header">
+          <div><h2 class="panel-title">Staff activity</h2>
+            <p class="panel-desc">Newest first · Both dates included (IST) · Older entries may lack staff details.</p></div>
+        </div>
+        <form id="activity-filters" class="daily-tools">
+          <label>From<input name="from" type="date"></label>
+          <label>Through<input name="to" type="date"></label>
+          <label>Actor<input name="actor" placeholder="Staff name"></label>
+          <label>Action<input name="action" placeholder="e.g. refund"></label>
+          <label>Record<input name="record" placeholder="Order, account, SKU"></label>
+          <button class="btn btn-primary">Apply filters</button>
+          <button type="button" class="btn btn-secondary" id="activity-clear">Clear</button>
+        </form>
+        <p id="activity-message" role="status"></p>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Time (IST)</th><th>Actor</th><th>Action</th><th>Record</th><th>Details</th><th>Reason / note</th></tr></thead>
+          <tbody id="activity-rows"></tbody>
+        </table></div>
+        <button class="btn btn-secondary" id="activity-prev" disabled>Previous</button>
+        <button class="btn btn-secondary" id="activity-next" disabled>Next</button>
+      </div>
+    </section>
+
     <section id="view-daily" class="tab-view" style="display:none">
       <div class="panel">
         <div class="panel-header">
@@ -535,6 +561,7 @@
   <script src="js/returns.js"></script>
   <script src="js/upi.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/activity.js"></script>
   <script src="js/daily.js"></script>
   <script src="js/khata.js"></script>
   <script src="js/catalog.js"></script>

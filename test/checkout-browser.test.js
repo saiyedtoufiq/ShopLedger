@@ -59,10 +59,12 @@ test('POS ignores stale previews and retries the same bill after a lost response
   element('btn-reset-orders').onclick();
   requests.at(-1).respond(200, [
     { id: 1, status: 'pending', expiresAt: '2027-01-01T00:00:00Z' },
-    { id: 2, status: 'expired', expiredAt: '2026-01-01T00:00:00Z' },
+    { id: 2, date: '<img>', paymentMode: '<img>', status: 'expired', expiredAt: '2026-01-01T00:00:00Z' },
     { id: 3, status: 'cancelled', cancelReason: '<test>', cancelledBy: 'Clerk',
       refund: { status: 'pending', amount: 40 } }
   ]);
+  assert.doesNotMatch(register.innerHTML, /<img/i);
+  assert.match(register.innerHTML, /&lt;img&gt;/);
   assert.match(register.innerHTML, /Expires/);
   assert.match(register.innerHTML, /completeOrder\(1\)/);
   assert.doesNotMatch(register.innerHTML, /cancelOrder\(2\)/);
@@ -75,11 +77,12 @@ test('POS ignores stale previews and retries the same bill after a lost response
   element('payment-mode').value = 'cash';
   element('order-status').value = 'completed';
   requests.find(request => request.url === '/api/products').respond(200, [
-    { id: 1, sku: 'R001', name: 'Sample Rice', category: 'Grains', hsn: '1006', price: 10, stock: 8, reserved: 2, sellable: 6 }
+    { id: 1, sku: 'R001', name: 'Sample Rice', category: 'Grains', unit: '<img>', hsn: '1006<img>', price: 10, stock: 8, reserved: 2, sellable: 6 }
   ]);
   for (const search of ['rice', 'R001', 'grains', '1006']) {
     element('pos-search').value = search;
     element('pos-search').oninput();
+    assert.doesNotMatch(catalog.innerHTML, /<img/i);
     assert.match(catalog.innerHTML, /Sample Rice/);
   }
 
@@ -208,4 +211,31 @@ test('POS ignores stale previews and retries the same bill after a lost response
   repeat.respond(201, { settlement: { id: 501 }, customer: { name: 'Sample', balance: 79.75 } });
   assert.match(element('khata-msg').textContent, /₹79.75/);
   assert.equal(element('settle-amount').value, '');
+});
+
+test('activity uses text cells, retains filters across pages and ignores stale responses', () => {
+  const ids = ['activity-clear', 'activity-filters', 'activity-prev', 'activity-next', 'activity-rows', 'activity-message', 'tab-activity'];
+  const elements = Object.fromEntries(ids.map(id => [id, {}]));
+  const cells = [];
+  elements['activity-rows'].replaceChildren = () => { cells.length = 0; };
+  elements['activity-rows'].insertRow = () => ({
+    insertCell() { const cell = {}; cells.push(cell); return cell; }
+  });
+  const calls = [];
+  const context = {
+    session: { role: 'manager' }, URLSearchParams,
+    FormData: class { constructor() { return [['record', 'Order #42']]; } },
+    document: { getElementById: id => elements[id] },
+    orderTime: value => value,
+    get: (url, respond) => calls.push({ url, respond })
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/activity.js'), 'utf8'), context);
+  context.loadActivity();
+  context.loadActivity();
+  calls[1].respond({ total: 51, entries: [{ reason: '<img src=x>' }] }, 200);
+  calls[0].respond({ total: 0, entries: [] }, 200);
+  assert.equal(cells.at(-1).textContent, '<img src=x>');
+  assert.equal(elements['activity-next'].disabled, false);
+  elements['activity-next'].onclick();
+  assert.equal(calls[2].url, '/api/activity?record=Order+%2342&page=2');
 });

@@ -102,6 +102,7 @@ Order history uses the original order date in India, newest first, with higher I
 | `GET /api/customers/:id/statement` | Optional inclusive from and to dates, format of print or csv | Statement JSON by default, printable HTML or CSV attachment |
 | `GET /api/reports/dashboard` | | `{ shop, summary, recentAudit }` |
 | `GET /api/reports/gst-reconciliation` | | Counts, summed absolute total differences, and per-order comparisons for completed sales |
+| `GET /api/activity` | Manager or admin. Optional inclusive IST dates `from` and `to` (YYYY-MM-DD), case-insensitive partial filters `actor`, `action`, `record`, and `page` starting at 1. | `total` and up to 50 newest-first `entries` with UTC `ts`, actor, action, record, details and reason. Older entries may have only free-text details. |
 | `GET /api/admin/export` | Admin session required. Staff credentials excluded. | Full JSON store |
 
 Reconciliation rows include `orderId` and signed invoice-minus-ledger differences in `subtotalDelta`, `discountDelta`, `taxDelta`, and `delta` (the total difference). `matched` requires all four differences to be zero. `totalDelta` sums the absolute total differences.
