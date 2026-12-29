@@ -39,7 +39,7 @@ router.post('/customers/:id/settle', transaction.route(['customers', 'settlement
   const { amount, mode, note, date, reference } = req.body || {};
   const result = ledger.recordSettlement(db, req.params.id, amount, mode, note,
     { date, reference, key: req.get('Idempotency-Key'), staff: req.staff.name });
-  if (!result.ok) return { status: result.status || 400, body: { error: result.error } };
+  if (!result.ok) return { status: result.status || 400, body: { error: result.error, field: result.field } };
   if (!result.replay) store.appendAudit(db, 'KHATA_SETTLEMENT',
     result.settlement.mode + ' ' + result.settlement.amount + ' INR / ' + result.settlement.reference,
     req.staff.name, 'Account #' + result.customer.id + ' / Payment #' + result.settlement.id, result.settlement.note);

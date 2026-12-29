@@ -140,12 +140,12 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
     - [x] Apply the shared layouts to Order History, Customer Khata, Inventory and GST Audit, and new screens such as returns and staff management. Keep filters, table headings, and row actions usable on narrow screens.
     - [x] Design the UPI payment view around the QR code, payable amount, time remaining, and clear text status. Keep retry and alternative payment actions easy to find.
     - [x] Create a print layout for invoices and khata statements. Check page breaks, column widths, and legibility in grayscale.
-  - [ ] **Accessible interaction**
-    - [ ] Use semantic headings and landmarks, native controls, visible field labels, and clear table headers. Provide a skip link to the main content.
-    - [ ] Support keyboard operation for navigation, forms, tables, and dialogs. Keep focus visible and clear of sticky elements, and return it to the triggering control when a dialog closes.
-    - [ ] Associate errors with their fields and announce important changes, including payment confirmation, to screen readers. Pair status colors with text.
-    - [ ] Provide comfortable touch targets, support text resizing and layout reflow, and respect reduced-motion preferences.
+  - [x] **Accessible interaction**
+    - [x] Use semantic headings and landmarks, native controls, visible field labels, and clear table headers. Provide a skip link to the main content.
+    - [x] Support keyboard operation for navigation, forms, tables, and dialogs. Keep focus visible and clear of sticky elements, and return it to the triggering control when a dialog closes.
+    - [x] Associate errors with their fields and announce important changes, including payment confirmation, to screen readers. Pair status colors with text.
+    - [x] Provide comfortable touch targets, support text resizing and layout reflow, and respect reduced-motion preferences.
   - [ ] **Accessibility and usability verification**
-    - [ ] Review against WCAG 2.2 Level AA, including text and control contrast, focus visibility, target size, and reflow. [W3C WCAG 2.2](https://www.w3.org/TR/WCAG22/)
+    - [x] Review against WCAG 2.2 Level AA, including text and control contrast, focus visibility, target size, and reflow. [W3C WCAG 2.2](https://www.w3.org/TR/WCAG22/)
     - [ ] Combine automated checks with manual keyboard and screen-reader walkthroughs for checkout, UPI, order history, and khata settlement.
-    - [ ] Test desktop, tablet, and mobile layouts, including browser zoom. Verify that long names, large amounts, narrow tables, and print layouts keep key information readable.
+    - [x] Test desktop, tablet, and mobile layouts, including browser zoom. Verify that long names, large amounts, narrow tables, and print layouts keep key information readable.

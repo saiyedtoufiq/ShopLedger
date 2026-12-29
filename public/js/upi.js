@@ -8,10 +8,9 @@ function resumeUpi() {
   if (Number.isSafeInteger(id) && id > 0) openUpi(id);
 }
 
-function openUpi(id, initialAmount) {
+function openUpi(id, initialAmount, trigger = document.activeElement) {
   if (upiDialog.open) return;
-  const trigger = document.activeElement;
-  const action = trigger.getAttribute('onclick');
+  const action = trigger.id === 'place' ? null : trigger.getAttribute('onclick');
   const key = 'upi:' + session.name;
   sessionStorage.setItem(key, id);
   const version = ++upiVersion;
@@ -22,25 +21,17 @@ function openUpi(id, initialAmount) {
   const retry = document.getElementById('upi-retry');
   const alternative = document.getElementById('upi-alternative');
   const help = document.getElementById('upi-alternative-help');
-  const close = upiDialog.querySelector('[autofocus]');
+  const close = document.getElementById('upi-close');
   let poll, countdown, openOrder = false;
   amount.textContent = initialAmount == null ? '—' : fmtMoney(initialAmount);
   qr.hidden = image.hidden = retry.hidden = alternative.hidden = help.hidden = true;
   document.getElementById('upi-title').textContent = 'Test UPI · Order #' + id;
   showState('upi-status', 'Checking payment…');
 
+  alternative.textContent = 'Other payment options';
   alternative.onclick = () => {
     openOrder = true;
     upiDialog.close();
-  };
-  upiDialog.onkeydown = event => {
-    if (event.key !== 'Tab') return;
-    const actions = upiDialog.querySelectorAll('button:not([hidden]):enabled');
-    const first = actions[0], last = actions[actions.length - 1];
-    if (document.activeElement === (event.shiftKey ? first : last)) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus();
-    }
   };
   upiDialog.onclose = () => {
     clearTimeout(poll);
@@ -55,7 +46,7 @@ function openUpi(id, initialAmount) {
       showTab('orders');
       const message = document.getElementById('orders-action-msg');
       message.className = 'state';
-      message.textContent = help.textContent;
+      message.textContent = help.hidden ? document.getElementById('upi-status').textContent : help.textContent;
     } else if (action) {
       const rowAction = Array.from(document.querySelectorAll('#orders button[onclick]'))
         .find(button => button.getAttribute('onclick') === action);
@@ -117,11 +108,13 @@ function openUpi(id, initialAmount) {
       const unpaid = !needsReview && ['waiting', 'failed', 'expired'].includes(state);
       if (unpaid) {
         alternative.hidden = help.hidden = false;
+        alternative.textContent = 'Other payment options';
         help.textContent = attempt?.status === 'waiting'
           ? 'Wait for the QR to close and verify the order is unpaid. Ask a manager to cancel the hold before taking cash or using khata.'
           : 'Check the original order in Order History. Have a manager cancel any unpaid hold before starting a cash or khata sale.';
       } else {
-        hideAction(alternative);
+        alternative.hidden = false;
+        alternative.textContent = 'View order';
         help.hidden = true;
       }
 

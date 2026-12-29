@@ -67,7 +67,7 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
   }
 
   if (paymentMode === 'upi') {
-    if (!require('../lib/upi').enabled(db)) return { status: 409, body: { error: 'UPI sandbox unavailable. Choose cash or khata.' } };
+    if (!require('../lib/upi').enabled(db)) return { status: 409, body: { error: 'UPI sandbox unavailable. Choose cash or khata.', field: 'paymentMode' } };
     status = 'pending';
   }
   var customerId = null;
@@ -75,11 +75,11 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
   if (body.customerId != null && body.customerId !== '') {
     customerId = pricing.positiveInteger(body.customerId);
     var customer = customerId && ledger.findCustomer(db, customerId);
-    if (!customer || customer.archived) return { status: 400, body: { error: 'Select a registered customer account' } };
+    if (!customer || customer.archived) return { status: 400, body: { error: 'Select a registered customer account', field: 'customerId' } };
     customerName = customer.name;
   }
   if (paymentMode === 'khata' && !customerId) {
-    return { status: 400, body: { error: 'Select a registered Khata customer account for credit billing' } };
+    return { status: 400, body: { error: 'Select a registered Khata customer account for credit billing', field: 'customerId' } };
   }
   customerName = customerName || 'Walk-in';
 
@@ -90,14 +90,14 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
 
   var priced = pricing.priceCart(items, body.coupon);
   if (!priced.couponStatus.valid) {
-    return { status: 400, body: { error: priced.couponStatus.error } };
+    return { status: 400, body: { error: priced.couponStatus.error, field: 'coupon' } };
   }
 
   var totals = priced.totals;
   if (paymentMode === 'khata' && status === 'completed') {
     var khataRes = ledger.chargeOrderToKhata(db, customerId, totals.total);
     if (!khataRes.ok) {
-      return { status: 409, body: { error: khataRes.error } };
+      return { status: 409, body: { error: khataRes.error, field: 'customerId' } };
     }
   }
 

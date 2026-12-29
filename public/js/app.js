@@ -76,6 +76,22 @@ function updateTable(id, html) {
   (control || controls[0] || body.closest('.table-wrap')).focus({ preventScroll: true });
 }
 
+function containDialogFocus(dialog) {
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+    const stops = Array.from(dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]'))
+      .filter(control => control.tabIndex >= 0 && !control.matches(':disabled') && control.getClientRects().length);
+    const first = stops[0], last = stops.at(-1);
+    const active = document.activeElement;
+    if (first && (active === (event.shiftKey ? first : last) || (event.shiftKey && !stops.includes(active)))) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
+}
+
+document.querySelectorAll('dialog').forEach(containDialogFocus);
+
 function openDialog(dialog, fallback) {
   const trigger = document.activeElement;
   const action = trigger.getAttribute('onclick');
@@ -177,9 +193,9 @@ function renderCatalogTable() {
     var disabled = pendingCheckout || !sellable ? ' disabled' : '';
 
     html += '<tr data-row="' + Number(p.id) + '">' +
-      '<td><span class="sku-code">' + orderText(p.sku) + '</span><span class="prod-name">' + orderText(p.name) + '</span>' +
+      '<th scope="row"><span class="sku-code">' + orderText(p.sku) + '</span><span class="prod-name">' + orderText(p.name) + '</span>' +
       '<div class="prod-cat">' + orderText(p.category) + ' · per ' + orderText(p.unit || 'unit') + '</div>' +
-      '<div class="prod-cat">HSN ' + orderText(p.hsn) + ' · ' + orderText(p.gstPercent) + '% GST</div></td>' +
+      '<div class="prod-cat">HSN ' + orderText(p.hsn) + ' · ' + orderText(p.gstPercent) + '% GST</div></th>' +
       '<td class="r"><strong>' + fmtMoney(p.price) + '</strong><div id="stock-' + Number(p.id) +
       '">' + stockBadge(sellable, curQty, p.reorderLevel) + '</div>' + reservedNote + '</td>' +
       '<td class="c">' +
@@ -275,6 +291,9 @@ function updateCartPreview() {
   if (!items.length) {
     listEl.className = 'cart-items-empty';
     listEl.textContent = 'Your cart is empty.';
+    if (document.getElementById('cart-announcement').textContent) {
+      showState('cart-announcement', 'Cart is empty.');
+    }
     if (document.activeElement === document.body && removingItem) document.getElementById('checkout-title').focus();
     return;
   }
@@ -299,6 +318,8 @@ function updateCartPreview() {
     document.getElementById('preview-cgst').textContent = fmtMoney(t.cgst);
     document.getElementById('preview-sgst').textContent = fmtMoney(t.sgst);
     setCartTotal(fmtMoney(t.total));
+    showState('cart-announcement', totalUnits + (totalUnits === 1 ? ' unit. ' : ' units. ') +
+      'Total payable ' + fmtMoney(t.total));
 
     if (couponCode && res.couponStatus) {
       if (res.couponStatus.valid) {
@@ -406,18 +427,19 @@ function loadCustomersDropdown() {
 
     for (var i = 0; i < customersList.length; i++) {
       var c = customersList[i];
-      if (!c.archived) posOpts += '<option value="' + Number(c.id) + '">#' + Number(c.id) + ' · ' + orderText(c.name) + ' (' + orderText(c.type) + ' · Due: ' + fmtMoney(c.balance) + ')</option>';
-      if (c.balance > 0) settleOpts += '<option value="' + Number(c.id) + '">#' + Number(c.id) + ' · ' + orderText(c.name) + (c.archived ? ' [Archived]' : '') + ' (Due: ' + fmtMoney(c.balance) + ')</option>';
+      if (!c.archived) posOpts += '<option value="' + Number(c.id) + '">#' + Number(c.id) + ' · ' + orderText(c.name) + '</option>';
+      if (c.balance > 0) settleOpts += '<option value="' + Number(c.id) + '">#' + Number(c.id) + ' · ' + orderText(c.name) + (c.archived ? ' [Archived]' : '') + '</option>';
     }
 
     var selectedCustomer = getSelectedCartItems().length ? posSelect.value : '';
     posSelect.innerHTML = posOpts;
     posSelect.value = selectedCustomer;
     if (!posSelect.value) posSelect.value = '';
-    posSelect.onchange();
+    syncCheckoutAccount();
     const selected = settleSelect.value;
     settleSelect.innerHTML = settleOpts;
     settleSelect.value = selected;
+    updateSettlementAccount();
     document.getElementById('new-customer').hidden = session?.role === 'cashier';
 
     renderKhataTable(data.customers, data.settlements || []);
@@ -447,6 +469,20 @@ function loadOrders() {
     '&from=' + encodeURIComponent(from) +
     '&to=' + encodeURIComponent(to);
 
+  const fromField = document.getElementById('orders-from');
+  const toField = document.getElementById('orders-to');
+  const validation = document.getElementById('orders-filter-error');
+  fromField.removeAttribute('aria-invalid');
+  toField.removeAttribute('aria-invalid');
+  validation.textContent = '';
+  if (from && to && from > to) {
+    ++orderRequest;
+    showState('orders-state', '');
+    toField.setAttribute('aria-invalid', 'true');
+    validation.textContent = 'Enter an end date on or after the start date.';
+    toField.focus();
+    return;
+  }
   showState('orders-state', 'Loading orders…');
   get('/api/orders' + qs, function (data) {
     if (version !== orderRequest) return;
@@ -456,7 +492,7 @@ function loadOrders() {
     if (!session) return;
     if (!Array.isArray(data)) {
       error.textContent = (data && data.error) || 'Could not load orders.';
-      document.querySelector('#orders tbody').innerHTML = '';
+      updateTable('orders', '');
       return;
     }
     var html = '';
@@ -471,16 +507,16 @@ function loadOrders() {
       var actions = '';
       if (st === 'pending') {
         details = o.expiresAt ? 'Expires ' + orderTime(o.expiresAt) : 'Legacy order / no expiry';
-        if (o.upi) actions += ' <button class="btn btn-secondary" onclick="openUpi(' + Number(o.id) + ')">UPI status</button>';
-        else actions += ' <button class="btn btn-secondary" onclick="completeOrder(' + Number(o.id) + ')">Complete</button>';
+        if (o.upi) actions += ' <button class="btn btn-secondary" aria-label="UPI status for order ' + Number(o.id) + '" onclick="openUpi(' + Number(o.id) + ')">UPI status</button>';
+        else actions += ' <button class="btn btn-secondary" aria-label="Complete for order ' + Number(o.id) + '" onclick="completeOrder(' + Number(o.id) + ')">Complete</button>';
       }
       if (o.returns?.length) details += ' / ' + o.returns.map(r =>
         'R' + r.id + ' ' + fmtMoney(r.amountPaise / 100) + ' ' + r.refund.status).join(' / ');
       if (session.role !== 'cashier' && st === 'completed' && o.pricingVersion === 1 && !o.returned) {
-        actions += ' <button class="btn btn-secondary" onclick="openReturns(' + Number(o.id) + ')">Returns</button>';
+        actions += ' <button class="btn btn-secondary" aria-label="Returns for order ' + Number(o.id) + '" onclick="openReturns(' + Number(o.id) + ')">Returns</button>';
       }
       if (session.role !== 'cashier' && !o.returns?.length && (st === 'pending' || st === 'completed')) {
-        actions += ' <button class="btn btn-danger-outline" onclick="cancelOrder(' + Number(o.id) + ')">Cancel</button>';
+        actions += ' <button class="btn btn-danger-outline" aria-label="Cancel for order ' + Number(o.id) + '" onclick="cancelOrder(' + Number(o.id) + ')">Cancel</button>';
       }
       if (st === 'cancelled') {
         details = [o.cancelReason, o.cancelledBy, o.cancelledAt && (String(o.cancelledAt).includes('T') ?
@@ -514,7 +550,7 @@ function loadOrders() {
       }
 
       html += '<tr data-row="' + Number(o.id) + '">' +
-        '<td><strong>#' + Number(o.id) + '</strong></td>' +
+        '<th scope="row">#' + Number(o.id) + '</th>' +
         '<td>' + orderText(o.date) + '</td>' +
         '<td><strong>' + orderText(o.customer || 'Walk-in') + '</strong></td>' +
         '<td class="item-summary">' + orderText(itemSummary) + '</td>' +
@@ -526,7 +562,7 @@ function loadOrders() {
         '<td class="r"><strong>' + fmtMoney(o.total) + '</strong></td>' +
         '<td><span class="status-pill ' + orderText(st) + '">' + orderText(st) + '</span><div class="prod-cat">' + orderText(details) + '</div></td>' +
         '<td class="r"><div class="row-actions">' +
-        '<a class="btn-link" href="/orders/' + Number(o.id) + '/invoice" target="_blank">Invoice &nearr;</a>' +
+        '<a class="btn-link" aria-label="Invoice for order ' + Number(o.id) + '" href="/orders/' + Number(o.id) + '/invoice" target="_blank">Invoice &nearr;</a>' +
         actions +
         '</div></td>' +
         '</tr>';
@@ -537,6 +573,8 @@ function loadOrders() {
     }
 
     updateTable('orders', html);
+    showState('orders-state', data.length ? data.length + (data.length === 1 ? ' order found.' : ' orders found.') :
+      'No orders match the selected criteria.');
   });
 }
 
@@ -559,9 +597,24 @@ window.completeOrder = function (id) {
 };
 
 window.cancelOrder = function (id) {
-  var reason = window.prompt('Reason for cancelling order #' + id + '?');
-  if (!reason || !reason.trim()) return;
-  changeOrder(id, 'cancel', { reason: reason });
+  const dialog = document.getElementById('cancel-dialog');
+  const form = document.getElementById('cancel-form');
+  const reason = document.getElementById('cancel-reason');
+  document.getElementById('cancel-title').textContent = 'Cancel order #' + id;
+  reason.value = '';
+  reason.setCustomValidity('');
+  reason.oninput = () => reason.setCustomValidity('');
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!reason.value.trim()) {
+      reason.setCustomValidity('Enter a reason for cancellation.');
+      reason.reportValidity();
+      return;
+    }
+    dialog.close();
+    changeOrder(id, 'cancel', { reason: reason.value });
+  };
+  openDialog(dialog, 'screen-title');
 };
 
 window.recordRefund = function (id) {
@@ -597,7 +650,7 @@ function renderKhataTable(customers, settlements) {
     var c = customers[i];
     var balColor = c.balance > 0 ? '#b91c1c' : '#15803d';
     html += '<tr data-row="' + Number(c.id) + '">' +
-      '<td><strong>#' + Number(c.id) + ' · ' + orderText(c.name) + (c.archived ? ' [Archived]' : '') + '</strong><div class="prod-cat">' + orderText(c.phone || '') + '</div></td>' +
+      '<th scope="row"><strong>#' + Number(c.id) + ' · ' + orderText(c.name) + (c.archived ? ' [Archived]' : '') + '</strong><div class="prod-cat">' + orderText(c.phone || '') + '</div></th>' +
       '<td><span class="sku-code">' + orderText(c.type) + '</span>' +
       (c.gstin ? '<div class="prod-cat">' + orderText(c.gstin) + '</div>' : '') + '</td>' +
       '<td class="r">' + fmtMoney(c.creditLimit) + '</td>' +
@@ -605,7 +658,8 @@ function renderKhataTable(customers, settlements) {
       '<td class="r">' + fmtMoney(c.totalBilled) + '</td>' +
       '<td class="r">' + fmtMoney(c.totalSettled) + '</td>' +
       '<td class="r"><strong style="color:' + balColor + '">' + fmtMoney(c.balance) + '</strong></td>' +
-      '<td class="r"><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="showStatement(' + Number(c.id) + ')">Statement</button>' +
+      '<td class="r"><div class="row-actions"><button class="btn btn-secondary btn-sm" aria-label="Statement for ' +
+      orderText(c.name) + '" onclick="showStatement(' + Number(c.id) + ')">Statement</button>' +
       (c.balance > 0 ? '<button class="btn btn-ghost btn-sm" onclick="prefillSettlement(' + Number(c.id) + ')">Settle</button>' : '') +
       (!c.archived && session?.role !== 'cashier' ? '<button class="btn btn-ghost btn-sm" onclick="editCustomer(' + Number(c.id) + ')">Edit</button>' : '') +
       '</div></td>' +
@@ -627,6 +681,7 @@ function renderKhataTable(customers, settlements) {
 window.prefillSettlement = function (customerId) {
   if (document.getElementById('settle-customer').disabled) return;
   document.getElementById('settle-customer').value = String(customerId);
+  updateSettlementAccount();
   document.getElementById('settle-amount').focus();
 };
 
@@ -764,6 +819,22 @@ document.getElementById('staff-refresh').onclick = loadStaff;
 document.getElementById('products-refresh').onclick = loadProducts;
 document.getElementById('customers-refresh').onclick = loadCustomersDropdown;
 document.getElementById('audit-refresh').onclick = () => { loadProducts(); loadGstReconciliation(); };
+const checkoutBar = document.querySelector('.cart-shortcut');
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    document.getElementById('view-new').style.setProperty('--checkout-bar-height', checkoutBar.offsetHeight + 'px');
+  }).observe(checkoutBar);
+  document.getElementById('view-new').addEventListener('focusin', event => {
+    if (checkoutBar.contains(event.target)) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== event.target || getComputedStyle(checkoutBar).position !== 'sticky') return;
+      const bar = checkoutBar.getBoundingClientRect();
+      const focus = event.target.getBoundingClientRect();
+      if (focus.bottom > bar.top && focus.top < bar.bottom) window.scrollBy(0, focus.top - bar.bottom - 8);
+    });
+  });
+}
+
 document.querySelector('.cart-shortcut a').onclick = event => {
   event.preventDefault();
   document.getElementById('checkout-title').focus();
@@ -812,14 +883,46 @@ document.getElementById('coupon').oninput = function () {
 
 document.getElementById('retry-preview').onclick = updateCartPreview;
 
-document.getElementById('customer-select').onchange = function () {
-  var val = this.value;
+function updateSettlementAccount() {
+  const choice = document.getElementById('settle-customer');
+  const account = customersList.find(item => item.id === Number(choice.value));
+  document.getElementById('settle-account-info').textContent = account ? 'Balance due ' + fmtMoney(account.balance) : '';
+}
+
+function syncCheckoutAccount() {
+  var val = document.getElementById('customer-select').value;
+  const account = customersList.find(item => item.id === Number(val));
+  const khata = document.getElementById('payment-mode').value === 'khata';
+  document.getElementById('customer-select').required = khata;
+  document.getElementById('checkout-account-info').textContent = account
+    ? account.type + ' · Balance ' + fmtMoney(account.balance)
+    : khata ? 'An account is required for a khata sale.' : '';
   var walkinGroup = document.getElementById('walkin-name-group');
   if (val) {
     walkinGroup.style.display = 'none';
   } else {
     walkinGroup.style.display = '';
   }
+}
+
+function checkoutFieldFeedback(id, message = '') {
+  const feedback = {
+    'customer-select': 'checkout-account-error',
+    'payment-mode': 'checkout-mode-error',
+    coupon: 'coupon-feedback'
+  }[id];
+  if (!feedback) return;
+  const field = document.getElementById(id);
+  const hint = document.getElementById(feedback);
+  if (message) field.setAttribute('aria-invalid', 'true');
+  else field.removeAttribute('aria-invalid');
+  hint.textContent = message;
+  hint.className = message ? 'field-hint err' : 'field-hint';
+}
+
+document.getElementById('customer-select').onchange = () => {
+  syncCheckoutAccount();
+  checkoutFieldFeedback('customer-select');
 };
 
 document.getElementById('clear-cart').onclick = function () {
@@ -828,9 +931,11 @@ document.getElementById('clear-cart').onclick = function () {
   document.getElementById('coupon').value = '';
   document.getElementById('customer').value = '';
   document.getElementById('customer-select').value = '';
-  document.getElementById('walkin-name-group').style.display = '';
+  syncCheckoutAccount();
   document.getElementById('msg').className = '';
   document.getElementById('msg').innerHTML = '';
+  checkoutFieldFeedback('customer-select');
+  checkoutFieldFeedback('payment-mode');
   renderCatalogTable();
   updateCartPreview();
 };
@@ -846,29 +951,43 @@ function renderCheckoutControls() {
   var button = document.getElementById('place');
   var qr = document.getElementById('payment-mode').value === 'upi';
   document.getElementById('order-status').disabled = locked || qr;
-  button.disabled = checkoutInFlight;
+  button.setAttribute('aria-disabled', String(checkoutInFlight));
   button.textContent = checkoutInFlight ? 'Saving Order…' :
     locked ? 'Retry Checkout' : qr ? 'Show UPI QR' :
     document.getElementById('order-status').value === 'pending' ? 'Reserve Stock' : 'Place order';
   renderCatalogTable();
 }
 
-document.getElementById('payment-mode').onchange = renderCheckoutControls;
+document.getElementById('payment-mode').onchange = () => {
+  checkoutFieldFeedback('payment-mode');
+  checkoutFieldFeedback('customer-select');
+  syncCheckoutAccount();
+  renderCheckoutControls();
+};
 document.getElementById('order-status').onchange = renderCheckoutControls;
 
-document.getElementById('place').onclick = function () {
+document.getElementById('checkout-form').onsubmit = function (event) {
+  event.preventDefault();
   if (checkoutInFlight) return;
   var msg = document.getElementById('msg');
   if (!pendingCheckout) {
     var items = getSelectedCartItems().map(function (item) { return { id: item.id, qty: item.qty }; });
     if (!items.length) {
       msg.className = 'err';
-      msg.textContent = 'Pick at least one item from the catalog';
+      msg.textContent = 'Pick at least one item from the catalog.';
+      msg.focus();
       return;
     }
 
     var key = requestKey();
     var selectedCustId = document.getElementById('customer-select').value;
+    if (document.getElementById('payment-mode').value === 'khata' && !selectedCustId) {
+      checkoutFieldFeedback('customer-select', 'Choose a customer account for a khata sale.');
+      document.getElementById('customer-select').focus();
+      return;
+    }
+    checkoutFieldFeedback('customer-select');
+    checkoutFieldFeedback('payment-mode');
     pendingCheckout = {
       key: key,
       payload: {
@@ -884,17 +1003,20 @@ document.getElementById('place').onclick = function () {
 
   checkoutInFlight = true;
   msg.className = '';
-  msg.textContent = '';
+  msg.textContent = 'Saving order…';
+  const submitter = event.submitter || document.getElementById('place');
+  if (document.getElementById('checkout-form').contains(document.activeElement)) submitter.focus();
   renderCheckoutControls();
   post('/api/orders', pendingCheckout.payload, function (status, res) {
     checkoutInFlight = false;
+    let invalidField;
     if (status === 201 && res && Number.isSafeInteger(res.id) && Number.isFinite(res.total)) {
       pendingCheckout = null;
       cartQuantities = {};
       msg.className = 'ok';
       if (res.upi) {
         msg.textContent = 'Order #' + Number(res.id) + ' · Reopen UPI status in Order History.';
-        openUpi(res.id, res.total);
+        openUpi(res.id, res.total, submitter);
       } else if (res.status === 'pending') {
         msg.textContent = 'Order #' + Number(res.id) + ' reserved until ' + orderTime(res.expiresAt) +
           '. Complete or cancel it in Order History.';
@@ -907,18 +1029,22 @@ document.getElementById('place').onclick = function () {
     } else if ((status === 400 || status === 409) && res && res.error) {
       pendingCheckout = null;
       msg.className = 'err';
-      msg.textContent = res.error;
-      if (status === 409) loadProducts();
+      invalidField = { customerId: 'customer-select', paymentMode: 'payment-mode', coupon: 'coupon' }[res.field];
+      if (invalidField) checkoutFieldFeedback(invalidField, res.error);
+      msg.textContent = invalidField ? 'Check the highlighted checkout field.' : res.error;
+      if (status === 409 && !invalidField) loadProducts();
     } else {
       msg.className = 'err';
       msg.textContent = 'Could not confirm whether the order was saved. Use Retry Checkout to check the same order.';
     }
     renderCheckoutControls();
-    if (document.activeElement === document.body && msg.getClientRects().length) msg.focus();
+    if (invalidField && document.activeElement === submitter) document.getElementById(invalidField).focus();
+    else if (document.activeElement === document.body && msg.getClientRects().length) msg.focus();
   }, pendingCheckout.key);
 };
 
-document.getElementById('btn-filter-orders').onclick = function () {
+document.getElementById('orders-filters').onsubmit = function (event) {
+  event.preventDefault();
   loadOrders();
 };
 
@@ -933,6 +1059,7 @@ document.getElementById('btn-reset-orders').onclick = function () {
 var expiryLock;
 var previousName;
 function lockSession() {
+  document.getElementById('cancel-dialog').close?.();
   document.getElementById('return-dialog').close?.();
   document.getElementById('upi-dialog').close?.();
   for (const id of ['catalog-dialog', 'account-dialog', 'statement-dialog']) document.getElementById(id).close?.();
@@ -968,14 +1095,22 @@ function startSession(account) {
 document.getElementById('signin').onsubmit = function (event) {
   event.preventDefault();
   var password = document.getElementById('staff-password');
-  post('/api/login', { name: document.getElementById('staff-name').value.trim(), password: password.value },
+  const username = document.getElementById('staff-name');
+  const error = document.getElementById('signin-error');
+  for (const field of [username, password]) field.removeAttribute('aria-invalid');
+  error.textContent = '';
+  post('/api/login', { name: username.value.trim(), password: password.value },
     function (status, data) {
       password.value = '';
       if (status === 200) {
         notifyOtherTabs();
         return startSession(data);
       }
-      document.getElementById('signin-error').textContent = (data && data.error) || 'Could not sign in.';
+      error.textContent = data?.error || 'Could not sign in.';
+      if (status === 401) {
+        for (const field of [username, password]) field.setAttribute('aria-invalid', 'true');
+        password.focus();
+      }
     });
 };
 

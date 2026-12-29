@@ -5,7 +5,7 @@
   --ink: #172e28;
   --muted: #4f655b;
   --line: #dce5de;
-  --control: #82978c;
+  --control: #708579;
   --wash: #f5f8f5;
   --accent: #126548;
   --accent-dark: #0b4e38;
@@ -30,13 +30,20 @@ body {
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: clamp(1.65rem, 3vw, 2.2rem); line-height: 1.15; letter-spacing: -.035em; }
 a { color: var(--accent-dark); text-underline-offset: .15em; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button, summary { cursor: pointer; }
-button:disabled { opacity: .56; cursor: not-allowed; }
+button:disabled, button[aria-disabled=true] { opacity: .56; cursor: not-allowed; }
 :focus-visible { outline: .18rem solid #2355a5; outline-offset: .15rem; box-shadow: 0 0 0 .15rem white; }
-:where(input, select, button, a, [tabindex]) { scroll-margin-block: 1rem; }
+:where(input, select, textarea, button, a, [tabindex]) { scroll-margin-block: 1rem; }
 .skip-link { position: fixed; z-index: 5; inset: .75rem auto auto .75rem; padding: .75rem; background: white; }
-.skip-link:not(:focus) { clip-path: inset(50%); }
+.visually-hidden, .skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .container, .topbar-inner { width: min(94%, 91rem); margin-inline: auto; }
 main { padding-block: var(--gap) 3rem; }
@@ -131,6 +138,7 @@ main { padding-block: var(--gap) 3rem; }
 }
 .panel-header > * { min-width: 0; }
 .panel-title { font-size: 1.18rem; line-height: 1.25; }
+.checkbox-label { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; }
 .panel-desc { margin-top: .25rem; }
 .drawer-body, .search-box { padding: var(--pad); }
 .search-box { padding-bottom: .75rem; }
@@ -172,7 +180,8 @@ main { padding-block: var(--gap) 3rem; }
 .data-table th { background: var(--wash); color: var(--muted); font-size: .81rem; font-weight: 700; }
 .data-table tr:last-child td { border-bottom-width: 0; }
 .data-table tbody tr:hover { background: var(--wash); }
-.data-table td { overflow-wrap: anywhere; }
+.data-table td, .data-table th[scope=row] { overflow-wrap: anywhere; }
+.data-table th[scope=row] { background: transparent; color: var(--ink); font-size: inherit; }
 .table-wrap:not(:has(#products)) table { min-width: max(100%, 32rem); }
 .table-wrap:has(:is(#orders, #customers-table, #recon-table, #inventory-audit-table)) table {
   min-width: max(100%, 58rem);
@@ -187,7 +196,9 @@ main { padding-block: var(--gap) 3rem; }
 .data-table .item-summary { min-width: 9rem; max-width: 16rem; color: var(--muted); }
 .row-actions { min-width: 9rem; max-width: 18rem; justify-content: flex-end; margin-left: auto; }
 #activity-rows td { min-width: 7.5rem; }
-#products th:not(:first-child) { white-space: nowrap; }
+#products th:not(:first-child) { overflow-wrap: normal; }
+#products .r { white-space: normal; }
+#products .r > strong { white-space: nowrap; }
 #products .prod-cat { margin-top: .16rem; white-space: normal; }
 #products .sku-code { display: block; padding: 0; background: transparent; }
 .prod-name { font-weight: 700; }
@@ -236,7 +247,7 @@ main { padding-block: var(--gap) 3rem; }
 .qty-stepper input::-webkit-inner-spin-button { appearance: none; }
 
 label { font-size: .86rem; font-weight: 650; }
-input:not([type=checkbox]), select {
+input:not([type=checkbox]), select, textarea {
   min-width: 0;
   max-width: 100%;
   min-height: 2.6rem;
@@ -247,7 +258,7 @@ input:not([type=checkbox]), select {
   color: var(--ink);
 }
 input[type=checkbox] { width: 1.15rem; height: 1.15rem; vertical-align: middle; accent-color: var(--accent); }
-input[aria-invalid=true], select[aria-invalid=true] { border: 2px solid var(--negative); }
+input[aria-invalid=true], select[aria-invalid=true], textarea[aria-invalid=true] { border: 2px solid var(--negative); }
 input::placeholder { color: var(--muted); }
 .form-group { margin-bottom: .85rem; }
 .form-row, dialog form {
@@ -333,7 +344,8 @@ input::placeholder { color: var(--muted); }
   background: var(--mint);
   color: var(--positive);
 }
-#msg:not(:empty), .field-hint:not(:empty) { margin-top: .55rem; }
+#msg:not(:empty), #khata-msg:not(:empty), .field-hint:not(:empty) { margin-top: .55rem; }
+.field-hint.err:empty { display: none; }
 .data-table .empty-cell { color: var(--muted); text-align: center; padding: 1.15rem; }
 .divider { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .sub-heading { font-size: .95rem; margin-bottom: .5rem; }
@@ -369,6 +381,8 @@ dialog {
   overflow-wrap: anywhere;
 }
 dialog::backdrop { background: #122c25a0; }
+.dialog-single { grid-template-columns: minmax(0, 1fr); }
+.dialog-single textarea { width: 100%; resize: vertical; }
 dialog h2 { font-size: 1.25rem; margin-bottom: .65rem; }
 dialog > .btn { float: right; margin: 0 0 .4rem .5rem; }
 dialog form { gap: .85rem; align-items: end; margin-block: .85rem; clear: both; }
@@ -409,7 +423,7 @@ dialog form label > :is(input:not([type=checkbox]), select) { display: block; ma
 }
 @media (max-width: 64rem) and (min-height: 32rem) {
   .cart-shortcut { position: sticky; top: 0; }
-  #view-new :where(input, select, button, a, [tabindex]) { scroll-margin-top: 6rem; }
+  #view-new :where(input, select, textarea, button, a, [tabindex]) { scroll-margin-top: calc(var(--checkout-bar-height, 5rem) + .75rem); }
 }
 @media (max-width: 48rem) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
@@ -438,3 +452,17 @@ dialog form label > :is(input:not([type=checkbox]), select) { display: block; ma
 }
 #return-lines legend { max-width: 100%; font-weight: 700; }
 #return-history > section + section { margin-top: .6rem; }
+
+@media (pointer: coarse) {
+  :is(.btn, .btn-link, .cat-pill, .promo-chip, .qty-btn, .remove-item, .tab-link, .alert-chip, .meta-chip, .checkbox-label) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  :is(input:not([type=checkbox]), select, textarea) { min-height: 44px; }
+  .qty-stepper input[type=number] { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+  .tab-link[aria-current="page"], .cat-pill[aria-pressed="true"] { border: 2px solid Highlight; }
+  .btn, .btn-link, .qty-btn, .remove-item { border-color: ButtonText; }
+}

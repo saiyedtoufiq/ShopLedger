@@ -95,6 +95,8 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   await page.keyboard.type(password);
   await page.keyboard.press('Enter');
   await wait('#qty-1');
+  await press('.skip-link');
+  await wait('#main:focus');
   assert.equal((await page.request.get('/api/staff')).status(), 403);
   await page.setViewportSize({ width: 320, height: 760 });
   await page.fill('#pos-search', 'Bulk');
@@ -103,6 +105,16 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
     table.closest('.table-wrap').scrollWidth <= table.closest('.table-wrap').clientWidth + 1), true);
   await press('.cart-shortcut a');
   assert.equal(await page.locator('#checkout-title:focus').count(), 1);
+  assert.equal(await page.locator('#checkout-title').evaluate(title =>
+    title.getBoundingClientRect().top >= document.querySelector('.cart-shortcut').getBoundingClientRect().bottom), true);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), true);
+  for (const selector of ['#qty-3', '#products .qty-btn:enabled', '.cart-shortcut a', '#pos-search']) {
+    assert.ok((await page.locator(selector).first().boundingBox()).height >= 44, selector);
+  }
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp.detach();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.fill('#pos-search', '');
   await page.focus('#pos-search');
@@ -111,11 +123,30 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   assert.match(await page.locator('#qty-1').ariaSnapshot(), /spinbutton "Quantity for Sample rice"/);
   await page.keyboard.press('ArrowUp');
   await page.press('#qty-2', 'ArrowUp');
+  await page.fill('#coupon', 'INVALID_COUPON');
+  await wait('#coupon[aria-invalid="true"]');
+  assert.ok(await page.locator('#coupon').getAttribute('aria-describedby'));
   await page.fill('#coupon', 'SAVE10');
-  await page.selectOption('#customer-select', '1');
   await page.selectOption('#payment-mode', 'khata');
+  await press('#place');
+  await wait('#customer-select:focus[aria-invalid="true"]');
+  await page.selectOption('#customer-select', '1');
   await wait('#preview-discount:has-text("150.00")');
   await audit('Checkout');
+  assert.match(await page.locator('#cart-announcement').ariaSnapshot(), /status.*Total payable/s);
+  const enlargedText = await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+  await enlargedText.evaluate(style => style.remove());
+  await page.setViewportSize({ width: 320, height: 760 });
+  const spacedText = await page.addStyleTag({ content: '* { line-height: 1.5 !important; ' +
+    'letter-spacing: .12em !important; word-spacing: .16em !important } p { margin-bottom: 2em !important }' });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+  await spacedText.evaluate(style => style.remove());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await page.focus('#coupon');
+  assert.equal(await page.locator('#coupon').evaluate(input => getComputedStyle(input).outlineStyle), 'solid');
+  await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
   assert.equal(+(await page.textContent('#preview-discount')).replace(/[^0-9.]/g, ''), 150);
   const preview = await page.textContent('#preview-total');
   const order = await submit('#place', '/api/orders', 201);
@@ -142,10 +173,14 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   assert.equal(await page.locator('#settle-amount:focus-visible').count(), 1);
   await press('#btn-record-settlement');
   assert.equal(await page.locator('#settle-amount:focus[aria-invalid="true"][aria-describedby="khata-msg"]').count(), 1);
-  await page.keyboard.type('50');
+  await page.keyboard.type('999999');
+  await submit('#settle-amount', '/api/customers/1/settle', 409);
+  await wait('#settle-amount:focus[aria-invalid="true"]');
+  assert.match(await page.locator('#khata-msg').ariaSnapshot(), /status.*outstanding balance/s);
+  await page.fill('#settle-amount', '50');
   await page.selectOption('#settle-mode', 'cash');
   await audit('Khata');
-  await submit('#btn-record-settlement', '/api/customers/1/settle', 201);
+  await submit('#settle-amount', '/api/customers/1/settle', 201);
   assert.equal((await store.read()).customers[0].balance, order.total - 50);
   await wait('#khata-msg:has-text("Updated balance")');
   assert.match(await page.locator('#khata-msg').ariaSnapshot(), /status.*Updated balance/s);
@@ -164,10 +199,23 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
     await press('#tab-orders');
     const button = 'button[onclick="cancelOrder(' + id + ')"]';
     await wait(button);
-    page.once('dialog', dialog => dialog.accept('Test cancellation'));
-    await submit(button, '/api/orders/' + id + '/cancel');
+    await press(button);
+    await wait('#cancel-reason:focus');
+    await page.keyboard.type('Test cancellation');
+    await submit('#cancel-form button[type="submit"]', '/api/orders/' + id + '/cancel');
   }
   await press('#tab-orders');
+  await page.fill('#orders-from', '2026-12-29');
+  await page.fill('#orders-to', '2026-12-28');
+  await press('#orders-search');
+  await wait('#orders-to:focus[aria-invalid="true"]');
+  await press('#btn-reset-orders');
+  await page.setViewportSize({ width: 320, height: 760 });
+  const scrollRegion = page.getByRole('region', { name: 'Order history table' });
+  await scrollRegion.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('#orders').parentElement.scrollLeft > 0);
+  assert.match(await scrollRegion.ariaSnapshot(), /rowheader.*#\d+/);
+  await page.setViewportSize({ width: 1280, height: 800 });
   const returns = '#orders button[onclick="openReturns(' + order.id + ')"]';
   await wait(returns);
   await press(returns);
@@ -197,9 +245,11 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   assert.equal(await page.locator('#upi-dialog :focus-visible').count(), 1);
   await page.keyboard.press('Shift+Tab');
   assert.equal(await page.locator('#upi-dialog :focus-visible').count(), 1);
+  await page.locator('#upi-alternative').focus();
   payment = { id: 'pay_test', amount: qr.payment_amount, currency: 'INR', method: 'upi', status: 'captured',
     captured: true, amount_refunded: 0, acquirer_data: { rrn: '123' }, created_at: Math.floor(Date.now()/1000) };
   await wait('#upi-status:has-text("Payment confirmed")');
+  assert.equal(await page.locator('#upi-alternative:focus').textContent(), 'View order');
   assert.match(await page.locator('#upi-dialog').ariaSnapshot(), /dialog.*Test UPI.*status.*Payment confirmed/s);
   await page.keyboard.press('Escape');
   await page.waitForSelector('#upi-dialog', { state: 'hidden' });

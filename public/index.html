@@ -7,11 +7,11 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="locked">
-  <form id="signin">
-    <h1>ShopLedger</h1>
+  <form id="signin" aria-labelledby="signin-title">
+    <h1 id="signin-title">ShopLedger</h1>
     <p>Sign in to the order desk</p>
     <label for="staff-name">Username</label>
-    <input id="staff-name" autocomplete="username" required maxlength="48">
+    <input id="staff-name" aria-describedby="signin-error" autocomplete="username" required maxlength="48">
     <label for="staff-password">Password</label>
     <input id="staff-password" aria-describedby="signin-error" type="password" autocomplete="current-password" required maxlength="256">
     <button class="btn btn-primary">Sign in</button>
@@ -140,12 +140,14 @@
             <button type="button" class="btn btn-ghost btn-sm" id="clear-cart">Clear cart</button>
           </div>
 
-          <div class="drawer-body">
+          <form id="checkout-form" class="drawer-body" aria-labelledby="checkout-title" novalidate>
             <div class="form-group">
               <label for="customer-select">Customer account</label>
-              <select id="customer-select">
+              <select id="customer-select" aria-describedby="checkout-account-info checkout-account-error">
                 <option value="">Walk-in customer</option>
               </select>
+              <p id="checkout-account-info" class="panel-desc"></p>
+              <p id="checkout-account-error" class="field-hint err"></p>
             </div>
 
             <div class="form-group" id="walkin-name-group">
@@ -156,11 +158,12 @@
             <div class="form-row">
               <div class="form-group">
                 <label for="payment-mode">Payment method</label>
-                <select id="payment-mode">
+                <select id="payment-mode" aria-describedby="checkout-mode-error">
                   <option value="cash">Cash</option>
                   <option value="upi">UPI QR</option>
                   <option value="khata">Khata credit</option>
                 </select>
+                <p id="checkout-mode-error" class="field-hint err"></p>
               </div>
               <div class="form-group">
                 <label for="order-status">Order status</label>
@@ -213,17 +216,18 @@
                 </div>
                 <div class="cart-row grand-row">
                   <span>Total payable</span>
-                  <span id="preview-total" aria-live="polite" aria-atomic="true">₹0.00</span>
+                  <span id="preview-total">₹0.00</span>
                 </div>
               </div>
             </div>
 
-            <button id="place" type="button" aria-describedby="msg" class="btn btn-primary btn-block">
+            <button id="place" type="submit" class="btn btn-primary btn-block">
               Place order
             </button>
 
             <div id="msg" role="status" tabindex="-1"></div>
-          </div>
+            <p id="cart-announcement" class="visually-hidden" role="status"></p>
+          </form>
         </aside>
       </div>
     </section>
@@ -238,7 +242,7 @@
           </div>
         </div>
 
-        <div class="filter-bar">
+        <form id="orders-filters" class="filter-bar" aria-label="Filter orders" novalidate>
           <div class="filter-item">
             <label for="orders-search">Search</label>
             <input type="text" id="orders-search" placeholder="Order #, customer, coupon...">
@@ -257,17 +261,17 @@
           </div>
           <div class="filter-item">
             <label for="orders-from">From Date</label>
-            <input type="date" id="orders-from">
+            <input type="date" id="orders-from" aria-describedby="orders-filter-error">
           </div>
           <div class="filter-item">
             <label for="orders-to">To Date</label>
-            <input type="date" id="orders-to">
+            <input type="date" id="orders-to" aria-describedby="orders-filter-error">
           </div>
           <div class="filter-actions">
-            <button type="button" class="btn btn-secondary" id="btn-filter-orders">Apply filters</button>
+            <button type="submit" class="btn btn-secondary" id="btn-filter-orders">Apply filters</button>
             <button type="button" class="btn btn-ghost" id="btn-reset-orders">Reset</button>
           </div>
-        </div>
+        </form>
 
         <p id="orders-state" class="state" role="status"></p>
         <div id="orders-filter-error" class="err" role="alert"></div>
@@ -315,7 +319,6 @@
 
           <p id="customers-state" class="state" role="status">Loading accounts…</p>
           <p class="table-hint">Scroll the table to reach balances and account actions.</p>
-          <div id="khata-msg" role="status"></div>
 
           <div class="table-wrap" tabindex="0" role="region" aria-label="Customer accounts table">
             <table id="customers-table" class="data-table">
@@ -339,45 +342,49 @@
         <aside class="panel">
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Record a payment</h2>
+              <h2 class="panel-title" id="settlement-title">Record a payment</h2>
               <p class="panel-desc">Payments cannot exceed the balance due.</p>
             </div>
           </div>
 
           <div class="drawer-body">
-            <div class="form-group">
-              <label for="settle-customer">Customer Account</label>
-              <select id="settle-customer"></select>
-            </div>
-            <div class="form-row">
+            <form id="settlement-form" aria-labelledby="settlement-title" novalidate>
               <div class="form-group">
-                <label for="settle-amount">Amount Received (₹)</label>
-                <input type="number" id="settle-amount" min="0.01" step="0.01" placeholder="e.g. 500">
+                <label for="settle-customer">Customer Account</label>
+                <select id="settle-customer" required aria-describedby="settle-account-info"></select>
+                <p id="settle-account-info" class="panel-desc"></p>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="settle-amount">Amount Received (₹)</label>
+                  <input type="number" id="settle-amount" required min="0.01" step="0.01" placeholder="e.g. 500">
+                </div>
+                <div class="form-group">
+                  <label for="settle-mode">Payment Channel</label>
+                  <select id="settle-mode">
+                    <option value="upi">UPI / GPay</option>
+                    <option value="cash">Cash</option>
+                    <option value="neft">NEFT / Bank Transfer</option>
+                  </select>
+                </div>
               </div>
               <div class="form-group">
-                <label for="settle-mode">Payment Channel</label>
-                <select id="settle-mode">
-                  <option value="upi">UPI / GPay</option>
-                  <option value="cash">Cash</option>
-                  <option value="neft">NEFT / Bank Transfer</option>
-                </select>
+                <label for="settle-date">Payment date</label>
+                <input type="date" id="settle-date" required>
               </div>
-            </div>
-            <div class="form-group">
-              <label for="settle-date">Payment date</label>
-              <input type="date" id="settle-date">
-            </div>
-            <div class="form-group">
-              <label for="settle-reference">Payment reference</label>
-              <input id="settle-reference" maxlength="120" placeholder="Receipt or transaction number">
-            </div>
-            <div class="form-group">
-              <label for="settle-note">Note</label>
-              <input type="text" id="settle-note" placeholder="e.g. Part payment against Feb bills">
-            </div>
-            <button type="button" class="btn btn-primary btn-block" id="btn-record-settlement">
-              Record payment
-            </button>
+              <div class="form-group">
+                <label for="settle-reference">Payment reference</label>
+                <input id="settle-reference" maxlength="120" placeholder="Receipt or transaction number">
+              </div>
+              <div class="form-group">
+                <label for="settle-note">Note</label>
+                <input type="text" id="settle-note" maxlength="500" placeholder="e.g. Part payment against Feb bills">
+              </div>
+              <button type="submit" class="btn btn-primary btn-block" id="btn-record-settlement">
+                Record payment
+              </button>
+              <div id="khata-msg" role="status"></div>
+            </form>
 
             <hr class="divider">
 
@@ -499,7 +506,7 @@
           <div>
             <h2 class="panel-title">Stock levels</h2>
             <p class="panel-desc">Compare physical, reserved and sellable stock.</p>
-            <label><input type="checkbox" id="include-archived"> Include archived</label>
+            <label class="checkbox-label"><input type="checkbox" id="include-archived"> Include archived</label>
           </div>
           <button hidden id="add-product" class="btn btn-primary">New product</button>
         </div>
@@ -546,6 +553,18 @@
     </section>
   </main>
 
+  <dialog id="cancel-dialog" aria-labelledby="cancel-title" aria-describedby="cancel-help">
+    <h2 id="cancel-title">Cancel order</h2>
+    <p id="cancel-help">Cancelling releases a reservation or reverses the recorded sale.</p>
+    <form id="cancel-form" class="dialog-single">
+      <label for="cancel-reason">Reason for cancellation</label>
+      <textarea id="cancel-reason" rows="3" maxlength="500" required autofocus></textarea>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">Keep order</button>
+        <button type="submit" class="btn btn-danger-outline">Cancel order</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="account-dialog" aria-labelledby="account-title" class="khata-dialog">
     <button class="btn btn-ghost btn-sm" onclick="this.closest('dialog').close()">Close</button>
     <h2 id="account-title"></h2>
@@ -566,10 +585,11 @@
     <h2 id="statement-title"></h2>
     <form id="statement-form">
       <label>From<input type="date" name="from"></label>
-      <label>Through<input type="date" name="to"></label>
+      <label>Through<input type="date" name="to" aria-describedby="statement-state"></label>
       <button class="btn btn-primary">Show statement</button>
     </form>
-    <div id="statement-content" aria-live="polite"></div>
+    <p id="statement-state" class="state" role="status"></p>
+    <div id="statement-content"></div>
   </dialog>
   <dialog id="catalog-dialog" aria-labelledby="catalog-title">
     <button class="btn btn-ghost btn-sm" onclick="this.closest('dialog').close()">Close</button>
@@ -580,7 +600,7 @@
     <div id="movement-history"></div>
   </dialog>
   <dialog id="upi-dialog" class="payment-dialog" aria-labelledby="upi-title">
-    <h2 id="upi-title">Test UPI payment</h2>
+    <h2 id="upi-title" tabindex="-1" autofocus>Test UPI payment</h2>
     <div class="payment-amount">
       <span>Amount payable</span>
       <strong id="upi-amount">—</strong>
@@ -594,7 +614,7 @@
     <div class="dialog-actions">
       <button type="button" hidden id="upi-retry" class="btn btn-primary">Get a new QR</button>
       <button type="button" hidden id="upi-alternative" class="btn btn-ghost" aria-describedby="upi-alternative-help">Other payment options</button>
-      <button type="button" class="btn btn-secondary" autofocus onclick="this.closest('dialog').close()">Close</button>
+      <button id="upi-close" type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">Close</button>
     </div>
   </dialog>
   <dialog id="return-dialog" class="khata-dialog" aria-labelledby="return-title">

@@ -8,7 +8,9 @@ const { webcrypto } = require('node:crypto');
 test('POS ignores stale previews and retries the same bill after a lost response', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   const elements = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, { value: '', style: {}, dataset: {}, focus() {},
-    removeAttribute() {}, setAttribute() {} }]));
+    removeAttribute(name) { delete this[name]; }, setAttribute(name, value) { this[name] = value; },
+    getAttribute(name) { return this[name] || null; }, classList: { toggle() {} },
+    contains() { return false; }, addEventListener() {}, showModal() {}, close() {}, setCustomValidity() {} }]));
   const catalog = { contains: () => false };
   const register = { contains: () => false };
   const requests = [];
@@ -43,7 +45,7 @@ test('POS ignores stale previews and retries the same bill after a lost response
     window: { crypto: webcrypto, clearTimeout() {}, setTimeout() {} },
     document: {
       body: {},
-      activeElement: { closest: () => null, classList: { contains: () => false } },
+      activeElement: { closest: () => null, getAttribute: () => null, classList: { contains: () => false } },
       getElementById: element,
       querySelector: selector => selector === '#products tbody' ? catalog : selector === '#orders tbody' ? register : { contains: () => false },
       querySelectorAll: () => []
@@ -56,7 +58,8 @@ test('POS ignores stale previews and retries the same bill after a lost response
   element('order-status').value = 'pending';
   element('order-status').onchange();
   assert.equal(element('place').textContent, 'Reserve Stock');
-  element('btn-filter-orders').onclick();
+  const submit = id => element(id).onsubmit({ preventDefault() {} });
+  submit('orders-filters');
   requests.at(-1).respond(400, { error: 'Invalid dates' });
   assert.equal(element('orders-filter-error').textContent, 'Invalid dates');
   element('btn-reset-orders').onclick();
@@ -73,8 +76,9 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.doesNotMatch(register.innerHTML, /cancelOrder\(2\)/);
   assert.match(register.innerHTML, /&lt;test&gt; \/ Clerk/);
   assert.match(register.innerHTML, /recordRefund\(3\)/);
-  context.window.prompt = () => ' Test ';
   context.window.cancelOrder(1);
+  element('cancel-reason').value = ' Test ';
+  submit('cancel-form');
   assert.equal(requests.at(-1).url, '/api/orders/1/cancel');
   assert.deepEqual(JSON.parse(requests.at(-1).body), { reason: ' Test ' });
   element('payment-mode').value = 'cash';
@@ -132,20 +136,20 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(element('retry-preview').hidden, true);
 
   const place = element('place');
-  place.onclick();
+  submit('checkout-form');
   const firstSubmit = requests.at(-1);
-  assert.equal(place.disabled, true);
-  place.onclick();
+  assert.equal(place['aria-disabled'], 'true');
+  submit('checkout-form');
   assert.equal(requests.filter(request => request.url === '/api/orders').length, 1);
   firstSubmit.onerror();
   assert.match(element('msg').textContent, /Could not confirm/);
   assert.equal(place.textContent, 'Retry Checkout');
-  assert.equal(place.disabled, false);
+  assert.equal(place['aria-disabled'], 'false');
   assert.equal(element('coupon').disabled, true);
   context.window.stepQty(1, 1);
   assert.match(element('cart-items-list').innerHTML, /Sample Rice &times; 2/);
 
-  place.onclick();
+  submit('checkout-form');
   const retry = requests.at(-1);
   assert.match(retry.headers['Idempotency-Key'], /^[a-f0-9]{32}$/);
   assert.equal(retry.headers['Idempotency-Key'], firstSubmit.headers['Idempotency-Key']);
@@ -176,13 +180,13 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(element('preview-total').textContent, '₹0.00');
 
   context.window.stepQty(1, 1);
-  place.onclick();
+  submit('checkout-form');
   const rejected = requests.at(-1);
   rejected.respond(400, { error: 'Select a registered customer account' });
   assert.equal(element('msg').textContent, 'Select a registered customer account');
   assert.match(element('cart-items-list').innerHTML, /Sample Rice &times; 1/);
   assert.equal(element('customer-select').disabled, false);
-  place.onclick();
+  submit('checkout-form');
   assert.notEqual(requests.at(-1).headers['Idempotency-Key'], rejected.headers['Idempotency-Key']);
   requests.at(-1).respond(409, { error: 'Stock changed' });
   assert.equal(requests.at(-1).url, '/api/products');
@@ -203,15 +207,14 @@ test('POS ignores stale previews and retries the same bill after a lost response
   element('settle-mode').value = 'upi';
   element('settle-reference').value = 'PAY-1';
   element('settle-amount').value = '20.25';
-  const pay = element('btn-record-settlement');
-  pay.onclick();
+  submit('settlement-form');
   const payment = requests.at(-1);
   assert.equal(payment.url, '/api/customers/1/settle');
   assert.equal(JSON.parse(payment.body).amount, '20.25');
-  pay.onclick();
+  submit('settlement-form');
   assert.equal(requests.at(-1), payment);
   payment.onerror();
-  pay.onclick();
+  submit('settlement-form');
   const repeat = requests.at(-1);
   assert.equal(repeat.body, payment.body);
   assert.ok(payment.headers['Idempotency-Key']);

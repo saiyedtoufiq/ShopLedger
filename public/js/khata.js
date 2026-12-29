@@ -8,33 +8,62 @@ const paymentToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'A
 paymentField('date').value = paymentField('date').max = paymentToday();
 let payment = null;
 
-paymentButton.onclick = function () {
-  if (paymentButton.disabled) return;
-  const message = khataField('khata-msg');
-  message.className = 'err';
+const settlementForm = khataField('settlement-form');
+const paymentMessage = khataField('khata-msg');
+let paymentInFlight = false;
+
+function clearPaymentError(name) {
+  const field = paymentField(name);
+  if (field.getAttribute('aria-invalid') !== 'true') return;
+  field.removeAttribute('aria-invalid');
+  if (name === 'customer') field.setAttribute('aria-describedby', 'settle-account-info');
+  else field.removeAttribute('aria-describedby');
+  paymentMessage.textContent = '';
+}
+
+for (const name of paymentFields) {
+  paymentField(name).oninput = () => {
+    clearPaymentError(name);
+    if (name === 'customer') updateSettlementAccount();
+  };
+}
+
+function markPaymentError(name, message) {
+  const field = paymentField(name);
+  paymentMessage.className = 'err';
+  paymentMessage.textContent = message;
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', name === 'customer' ? 'settle-account-info khata-msg' : 'khata-msg');
+  if (settlementForm.contains(document.activeElement)) field.focus();
+}
+
+settlementForm.onsubmit = function (event) {
+  event.preventDefault();
+  if (paymentInFlight) return;
   if (!payment) {
     const [id, amount, date, mode, reference, note] = paymentFields.map(name => paymentField(name).value);
-    for (const name of ['customer', 'amount', 'date']) {
-      paymentField(name).removeAttribute('aria-invalid');
-      paymentField(name).removeAttribute('aria-describedby');
+    for (const name of paymentFields) clearPaymentError(name);
+    if (!id) return markPaymentError('customer', 'Choose an account with an outstanding balance.');
+    if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+      return markPaymentError('amount', 'Enter a positive amount with up to two decimal places.');
     }
-    if (!id || !date || !paymentField('date').validity.valid || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
-      const field = paymentField(!id ? 'customer' : !date || !paymentField('date').validity.valid ? 'date' : 'amount');
-      message.textContent = 'Select an account and a date through today, then enter a positive amount with up to two decimal places.';
-      field.setAttribute('aria-invalid', 'true');
-      field.setAttribute('aria-describedby', 'khata-msg');
-      field.focus();
-      return;
+    if (!date || !paymentField('date').validity.valid) {
+      return markPaymentError('date', 'Enter a payment date through today (India time).');
     }
     payment = { id, key: requestKey(), body: { amount, date, mode, reference, note } };
   }
-  message.textContent = '';
+  paymentMessage.className = 'state';
+  paymentMessage.textContent = 'Recording payment…';
+  paymentInFlight = true;
+  if (settlementForm.contains(document.activeElement)) paymentButton.focus();
   for (const name of paymentFields) paymentField(name).disabled = true;
-  paymentButton.disabled = true;
+  paymentButton.setAttribute('aria-disabled', 'true');
   post('/api/customers/' + payment.id + '/settle', payment.body, (status, result) => {
-    paymentButton.disabled = false;
+    paymentInFlight = false;
+    paymentButton.removeAttribute('aria-disabled');
     if (!status || status >= 500 || (status === 201 && !result?.settlement)) {
-      message.textContent = 'Payment unconfirmed. Retry the same payment to check its status.';
+      paymentMessage.className = 'err';
+      paymentMessage.textContent = 'Payment unconfirmed. Retry the same payment to check its status.';
       paymentButton.textContent = 'Retry payment';
       return;
     }
@@ -42,11 +71,16 @@ paymentButton.onclick = function () {
     paymentButton.textContent = 'Record payment';
     for (const name of paymentFields) paymentField(name).disabled = false;
     if (status !== 201) {
-      message.textContent = result?.error || 'Could not record payment.';
+      const error = result?.error || 'Could not record payment.';
+      if (paymentFields.includes(result?.field)) markPaymentError(result.field, error);
+      else {
+        paymentMessage.className = 'err';
+        paymentMessage.textContent = error;
+      }
       return;
     }
-    message.className = 'ok';
-    message.textContent = 'Payment #' + result.settlement.id + ' recorded for ' + result.customer.name +
+    paymentMessage.className = 'ok';
+    paymentMessage.textContent = 'Payment #' + result.settlement.id + ' recorded for ' + result.customer.name +
       '. Updated balance ' + fmtMoney(result.customer.balance);
     for (const name of ['amount', 'note', 'reference']) paymentField(name).value = '';
     paymentField('date').value = paymentField('date').max = paymentToday();
@@ -104,13 +138,23 @@ function showStatement(id) {
   function refresh() {
     const version = ++statementVersion;
     const url = '/api/customers/' + id + '/statement?' + new URLSearchParams(new FormData(form));
-    content.textContent = 'Loading…';
+    const to = form.elements.to;
+    to.removeAttribute('aria-invalid');
+    if (form.elements.from.value && to.value && form.elements.from.value > to.value) {
+      to.setAttribute('aria-invalid', 'true');
+      showState('statement-state', 'Enter an end date on or after the start date.', 'error');
+      to.focus();
+      return;
+    }
+    content.replaceChildren();
+    showState('statement-state', 'Loading statement…');
     get(url, (s, status) => {
       if (version !== statementVersion || !dialog.open) return;
       if (!s || status !== 200) {
-        content.textContent = s?.error || 'Unable to load this statement.';
+        showState('statement-state', s?.error || 'Unable to load this statement.', 'error');
         return;
       }
+      showState('statement-state', 'Statement loaded. Closing balance ' + fmtMoney(s.closingBalance) + '.');
       const rows = s.entries.map(e => '<tr><td>' + orderText(e.date) + '</td><td>' + orderText(e.type) +
         '</td><td>' + orderText(e.reference) + '<div class="prod-cat">' + orderText([e.mode, e.note].filter(Boolean).join(' · ')) +
         '</div></td><td class="r">' + fmtMoney(e.amount) + '</td><td class="r">' + fmtMoney(e.balance) + '</td></tr>');
@@ -118,8 +162,8 @@ function showStatement(id) {
         ' · Opening ' + fmtMoney(s.openingBalance) + ' · Sales ' + fmtMoney(s.sales) + ' · Reversals ' +
         fmtMoney(s.reversals) + ' · Settlements ' + fmtMoney(s.settlements) + '</p>' +
         (s.unitemizedBalance ? '<p>Opening includes ' + fmtMoney(s.unitemizedBalance) + ' without matching historical entries.</p>' : '') +
-        '<div class="table-wrap" tabindex="0" role="region" aria-label="Statement entries"><table class="data-table"><thead><tr><th>Date</th><th>Entry</th><th>Reference</th>' +
-        '<th class="r">Change</th><th class="r">Balance</th></tr></thead><tbody>' +
+        '<div class="table-wrap" tabindex="0" role="region" aria-label="Statement entries"><table class="data-table"><thead><tr><th scope="col">Date</th><th scope="col">Entry</th><th scope="col">Reference</th>' +
+        '<th scope="col" class="r">Change</th><th scope="col" class="r">Balance</th></tr></thead><tbody>' +
         (rows.join('') || '<tr><td colspan="5">No entries in this period.</td></tr>') +
         '</tbody></table></div><p><strong>Closing balance ' + fmtMoney(s.closingBalance) + '</strong></p>' +
         '<a class="btn btn-secondary" target="_blank" rel="noopener" href="' + orderText(url) + '&amp;format=print">Print / Save PDF</a> ' +
