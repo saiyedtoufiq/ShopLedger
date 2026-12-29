@@ -54,7 +54,8 @@ test('POS ignores stale previews and retries the same bill after a lost response
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8'), context);
   assert.equal(requests[0].url, '/api/session');
-  requests[0].respond(200, { name: 'Clerk', role: 'manager', expiresAt: Date.now() + 10000 });
+  requests[0].respond(200, { name: 'Clerk', role: 'manager', expiresAt: Date.now() + 10000,
+    permissions: ['sales', 'orders', 'dashboard', 'orderManagement', 'khata', 'inventory', 'activity', 'daily'] });
   element('order-status').value = 'pending';
   element('order-status').onchange();
   assert.equal(element('place').textContent, 'Reserve Stock');
@@ -234,7 +235,7 @@ test('activity uses text cells, retains filters across pages and ignores stale r
   });
   const calls = [];
   const context = {
-    session: { role: 'manager' }, URLSearchParams,
+    session: { role: 'manager' }, canAccess: grant => grant === 'activity', URLSearchParams,
     FormData: class { constructor() { return [['record', 'Order #42']]; } },
     document: { getElementById: id => elements[id] },
     orderTime: value => value,

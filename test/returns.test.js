@@ -151,6 +151,7 @@ test('return dialog previews mixed conditions and posts the reviewed amount', ()
   const requests = [];
   const sale = { items: [{ name: 'Rice', qty: 2 }] };
   const context = {
+    canAccess: grant => grant === 'orderManagement',
     session: { role: 'manager' },
     document: { getElementById: id => elements[id] ??= element(), createElement: element },
     get: (_, cb) => cb(sale), post: (url, body, cb, key) => requests.push({ url, body, cb, key }),

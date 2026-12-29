@@ -1,6 +1,10 @@
 'use strict';
 const crypto = require('node:crypto');
 const staff = require('../lib/staff');
+const store = require('../lib/store');
+const permissions = require('../lib/permissions');
+const { isDeepStrictEqual: equal } = require('node:util');
+const transaction = require('./transaction');
 const router = require('express').Router();
 const sessions = new Map();
 const attempts = new Map();
@@ -19,19 +23,26 @@ async function identify(req, res, next) {
   const session = sessions.get(req.sid);
   if (session && session.expiresAt > Date.now()) {
     const account = await staff.lookup(session.name);
-    if (account && account.salt === session.salt && account.role === session.role) req.staff = session;
+    if (account && account.salt === session.salt && account.role === session.role) {
+      req.staff = await withPermissions(session);
+    }
     if (req.staff && req.get('X-Desk-User') && req.get('X-Desk-User') !== session.name) {
       return res.status(401).json({ error: 'The active staff account changed. Sign in again.' });
     }
   }
   next();
 }
-router.use((req, res, next) => identify(req, res, next).catch(next));
+router.use(['/api', '/orders'], (req, res, next) => identify(req, res, next).catch(next));
+
+async function withPermissions(session) {
+  const saved = session.role === 'manager' ? await store.managerPermissions() : undefined;
+  return { ...session, permissions: permissions.forRole(session.role, saved) };
+}
 
 async function describe(req, res) {
-  const { name, role, expiresAt } = req.staff;
-  const sandbox = require('../lib/razorpay').available(await require('../lib/store').read([]));
-  res.json({ name, role, expiresAt, sandbox });
+  const { name, role, expiresAt, permissions } = req.staff;
+  const sandbox = require('../lib/razorpay').available(await store.read([]));
+  res.json({ name, role, expiresAt, sandbox, permissions });
 }
 
 router.post('/api/login', async (req, res, next) => {
@@ -49,8 +60,9 @@ router.post('/api/login', async (req, res, next) => {
     attempts.delete(req.ip);
     sessions.delete(req.sid);
     const token = crypto.randomBytes(32).toString('hex');
-    req.staff = { name: user.name, role: user.role, salt: user.salt, expiresAt: Date.now() + lifetime };
-    sessions.set(token, req.staff);
+    const session = { name: user.name, role: user.role, salt: user.salt, expiresAt: Date.now() + lifetime };
+    req.staff = await withPermissions(session);
+    sessions.set(token, session);
     res.cookie(jar, token, { ...cookie, maxAge: lifetime });
     await describe(req, res);
   } catch (err) { next(err); }
@@ -67,16 +79,53 @@ router.use(['/api', '/orders'], (req, res, next) => {
 });
 router.get('/api/session', (req, res, next) => describe(req, res).catch(next));
 
-exports.allow = (...roles) => (req, res, next) => {
-  if (!roles.includes(req.staff.role)) return res.status(403).json({ error: 'Insufficient staff permissions' });
+exports.can = (req, grant) => req.staff?.permissions.includes(grant) === true;
+
+exports.requirePermission = grant => (req, res, next) => {
+  if (!exports.can(req, grant)) return res.status(403).json({
+    error: 'Insufficient staff permissions', code: 'permission_denied'
+  });
   next();
 };
 
-router.get('/api/staff', exports.allow('admin'), async (req, res, next) => {
+router.get('/api/staff', exports.requirePermission('admin'), async (req, res, next) => {
   try {
     const accounts = await staff.directory();
     res.json({ accounts });
   } catch (err) { next(err); }
 });
+
+router.post('/api/staff', exports.requirePermission('admin'), async (req, res, next) => {
+  try {
+    const { name, role, password } = req.body || {};
+    const result = await staff.createAccount(name, role, password, req.staff.name);
+    res.status(result.status).json(result.body);
+  } catch (err) { next(err); }
+});
+
+router.get('/api/staff/permissions', exports.requirePermission('admin'), async (req, res, next) => {
+  try {
+    res.json({ manager: permissions.managerGrants(await store.managerPermissions()), options: permissions.managerOptions });
+  } catch (err) { next(err); }
+});
+
+router.post('/api/staff/permissions', exports.requirePermission('admin'), transaction.route(['auditLog'], (req, db) => {
+  const manager = permissions.normalizeManagerGrants(req.body?.manager);
+  const expected = permissions.normalizeManagerGrants(req.body?.expected);
+  if (!manager || !expected) return { status: 400, body: { error: 'Choose valid manager permissions.' } };
+  const previous = permissions.managerGrants(db.managerPermissions);
+  if (!equal(manager, previous) && !equal(expected, previous)) {
+    return { status: 409, body: { error: 'Manager permissions changed. Reload them before saving again.' } };
+  }
+  if (!equal(manager, previous)) {
+    db.managerPermissions = manager;
+    const added = manager.filter(key => !previous.includes(key));
+    const removed = previous.filter(key => !manager.includes(key));
+    store.appendAudit(db, 'ROLE_PERMISSIONS_UPDATED',
+      'Granted: ' + (added.join(', ') || 'none') + ' / Removed: ' + (removed.join(', ') || 'none'),
+      req.staff.name, 'Manager role');
+  }
+  return { body: { manager } };
+}));
 
 exports.router = router;

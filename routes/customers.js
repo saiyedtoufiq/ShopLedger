@@ -4,9 +4,14 @@ const transaction = require('./transaction');
 const store = require('../lib/store');
 const ledger = require('../lib/ledger');
 const statement = require('../lib/statement');
-const manage = require('./session').allow('manager', 'admin');
+const { requirePermission } = require('./session');
+const manage = requirePermission('khata');
 
-router.get('/customers', transaction.route(['customers', 'settlements'], (req, db) => ({
+router.get('/checkout/customers', requirePermission('sales'), transaction.route(['customers'], (req, db) => ({
+  body: { customers: db.customers.filter(customer => !customer.archived).map(({ id, name }) => ({ id, name })) }
+})));
+
+router.get('/customers', manage, transaction.route(['customers', 'settlements'], (req, db) => ({
   body: {
     customers: ledger.listCustomers(db),
     settlements: db.settlements.slice().sort((a, b) => b.id - a.id).slice(0, 25)
@@ -35,7 +40,7 @@ router.post('/customers', manage, change('create'));
 router.post('/customers/:id/edit', manage, change('edit'));
 router.post('/customers/:id/archive', manage, change('archive'));
 
-router.post('/customers/:id/settle', transaction.route(['customers', 'settlements', 'auditLog'], (req, db) => {
+router.post('/customers/:id/settle', manage, transaction.route(['customers', 'settlements', 'auditLog'], (req, db) => {
   const { amount, mode, note, date, reference } = req.body || {};
   const result = ledger.recordSettlement(db, req.params.id, amount, mode, note,
     { date, reference, key: req.get('Idempotency-Key'), staff: req.staff.name });
@@ -46,7 +51,7 @@ router.post('/customers/:id/settle', transaction.route(['customers', 'settlement
   return { status: 201, body: result };
 }));
 
-router.get('/customers/:id/statement', transaction.route(['customers', 'orders', 'settlements', 'auditLog'], (req, db) => {
+router.get('/customers/:id/statement', manage, transaction.route(['customers', 'orders', 'settlements', 'auditLog'], (req, db) => {
   const customer = ledger.findCustomer(db, req.params.id);
   if (!customer) return { status: 404, body: { error: 'Unknown customer.' } };
   const report = statement.build(db, customer, req.query);

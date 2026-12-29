@@ -112,7 +112,20 @@ test('checkout validates input and commits a retried sale only once', async (t) 
   await login('Till');
   assert.equal((await request('/api/activity')).status, 403);
   assert.equal((await post('/api/products/1/movements', {})).status, 403);
-  assert.deepEqual((await (await request('/api/reports/dashboard')).json()).recentAudit, []);
+  for (const url of ['/api/customers', '/api/customers/1/statement?format=print',
+    '/api/products?archived=all', '/api/products/1/movements', '/api/reports/dashboard',
+    '/api/reports/gst-reconciliation', '/api/reports/daily', '/api/staff/permissions']) {
+    assert.equal((await request(url)).status, 403, url);
+  }
+  for (const url of ['/api/customers/1/settle', '/api/reports/daily/close', '/api/reports/daily/match',
+    '/api/staff/permissions', '/api/orders/1/returns/preview']) {
+    assert.equal((await post(url, {})).status, 403, url);
+  }
+  const checkoutAccounts = await request('/api/checkout/customers').then(response => response.json());
+  assert.ok(checkoutAccounts.customers.length);
+  assert.deepEqual(Object.keys(checkoutAccounts.customers[0]).sort(), ['id', 'name']);
+  assert.equal((await request('/api/checkout/status')).status, 200);
+  assert.equal((await request('/api/orders')).status, 200);
   assert.equal((await post('/api/customers', { name: 'Sample' })).status, 403);
   assert.equal((await post('/api/products', {})).status, 403);
   assert.equal((await post('/api/orders/1/cancel', { staff: 'Reviewer', reason: 'X' })).status, 403);
@@ -586,6 +599,66 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     assert.deepEqual(day.entries.map(e => e.details), ['100']);
   });
 
+  await t.test('administrator manages manager permissions for existing sessions', async () => {
+    await login('Clerk');
+    const managerCookie = cookie;
+    assert.equal((await request('/api/customers')).status, 200);
+    assert.equal((await post('/api/staff/permissions', { manager: [], expected: [] })).status, 403);
+
+    // A separate signed-in administrator edits the policy while the manager remains signed in.
+    cookie = '';
+    await login('Reviewer');
+    const adminCookie = cookie;
+    const settings = await request('/api/staff/permissions').then(response => response.json());
+    assert.equal((await post('/api/staff/permissions', { manager: ['admin'], expected: settings.manager })).status, 400);
+    assert.equal((await post('/api/staff/permissions', { manager: ['daily'], expected: settings.manager })).status, 200);
+    assert.equal((await post('/api/staff/permissions', { manager: ['inventory'], expected: settings.manager })).status, 409);
+    assert.equal((await post('/api/staff/permissions', { manager: ['daily'], expected: settings.manager })).status, 200);
+    assert.equal((await request('/api/customers')).status, 200);
+
+    cookie = managerCookie;
+    const session = await request('/api/session').then(response => response.json());
+    assert.deepEqual(session.permissions, ['sales', 'orders', 'daily']);
+    for (const url of ['/api/customers', '/api/reports/dashboard', '/api/products?archived=all',
+      '/api/activity', '/api/staff', '/api/admin/export']) assert.equal((await request(url)).status, 403, url);
+    assert.equal((await post('/api/orders/1001/cancel', { reason: 'Permission check' })).status, 403);
+    assert.equal((await request('/api/reports/daily')).status, 200);
+    assert.equal((await request('/api/orders')).status, 200);
+    assert.equal((await request('/orders/1001/invoice')).status, 200);
+
+    cookie = adminCookie;
+    assert.equal((await post('/api/staff/permissions', { manager: [], expected: ['daily'] })).status, 200);
+    assert.equal((await post('/api/staff/permissions', { manager: ['daily'], expected: [] })).status, 200);
+    const events = (await readStore()).auditLog.filter(event => event.action === 'ROLE_PERMISSIONS_UPDATED');
+    assert.equal(events.length, 3);
+    assert.ok(events.every(event => event.actor === 'Reviewer'));
+  });
+
+  await t.test('staff creation requires an administrator and never overwrites an existing account', async () => {
+    await login('Till');
+    assert.equal((await post('/api/staff', { name: 'NewDesk', role: 'manager', password })).status, 403);
+    await login('Reviewer');
+    const rejected = await post('/api/staff', { name: 'NewDesk', role: 'owner', password });
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).field, 'role');
+    const attempts = await Promise.all([
+      post('/api/staff', { name: 'NewDesk', role: 'manager', password }),
+      post('/api/staff', { name: 'NewDesk', role: 'manager', password })
+    ]);
+    assert.deepEqual(attempts.map(response => response.status).sort(), [201, 409]);
+    assert.deepEqual(await attempts.find(response => response.status === 201).json(),
+      { name: 'NewDesk', role: 'manager' });
+    const duplicate = await post('/api/staff', { name: 'NewDesk', role: 'admin', password: require('node:crypto').randomUUID().slice(0, 12) });
+    assert.equal(duplicate.status, 409);
+    assert.equal((await duplicate.json()).field, 'name');
+    assert.equal((await staff.authenticate('NewDesk', password)).role, 'manager');
+    const events = (await readStore()).auditLog.filter(event => event.action === 'STAFF_ACCOUNT_CREATED');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].actor, 'Reviewer');
+    assert.equal(events[0].record, 'Staff account NewDesk');
+    assert.ok(!JSON.stringify(events[0]).includes(password));
+  });
+
   await t.test('credential rotation and expiry invalidate existing sessions', async t => {
     await staff.setAccount('Reviewer', 'cashier', password);
     assert.equal((await request('/api/session')).status, 401);
@@ -601,6 +674,7 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     delete require.cache[moduleFile];
     store = require(moduleFile);
     const restarted = await store.read();
+    assert.deepEqual(await store.managerPermissions(), ['daily']);
     const account = restarted.customers.find(c => c.id === accountId);
     assert.equal(account.balance, 50);
     assert.equal(account.totalSettled, 50.5);

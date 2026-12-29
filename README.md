@@ -38,9 +38,15 @@ The Sequelize repositories in lib/repositories share one transaction per busines
 
 ## Staff setup
 
+After setting up the first administrator, sign in and open **Staff → Add staff** to create a cashier, manager, or administrator account. Enter a username, select the role, and set an 8 to 12 character password. Each new account appears in the staff list, and its creation is recorded in Activity.
+
 The local command prompts twice for a hidden password of 8 to 12 characters. Run it again with a different username and the role cashier, manager or admin to add another person. Running it for an existing username resets that password and role and invalidates prior sessions. Restrict filesystem access to the server operator. The staff table stores salted password hashes and is excluded from administrator exports. Use HTTPS behind a trusted proxy with SHOPLEDGER_HTTPS=1 for network use. Direct HTTP is for local testing.
 
-Cashiers can create and complete orders, view invoices, reports and accounts, and record settlements. Managers can also cancel orders and submit external refund evidence. An administrator other than the submitter must verify that evidence before approval. Set up two separate staff accounts for that workflow. Sessions expire after eight hours or a server restart.
+Cashiers and managers can take orders, complete reservations, check UPI payments, and use Order History and its invoices. For a credit sale, checkout lists active customer accounts. The Khata ledger and settlement actions require their own permission.
+
+Administrators can open **Staff → Role permissions** and save the extra areas available to managers. Choose order management, Customer Khata, Inventory and GST, Daily Closing, Activity, and Shop Summary independently. Upgraded stores start with all six manager options enabled. A saved change applies to subsequent requests from existing manager sessions and is recorded in Activity. Managers' navigation updates on sign-in, when their window regains focus, or when the server denies an action after a permission change.
+
+Staff administration, full exports, and refund approval and rejection are administrator-only. An administrator other than the refund submitter must verify the evidence before approval. Sessions expire after eight hours or a server restart.
 
 See the [refund workflow](docs/API.md#refund-verification) for manual verification and isolated Razorpay testing. No live funds are transferred by this app.
 

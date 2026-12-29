@@ -4,6 +4,7 @@ document.getElementById('add-product').onclick = () => openCatalog();
 document.getElementById('include-archived').onchange = loadProducts;
 
 function openCatalog(id, stock) {
+  if (!canAccess('inventory')) return;
   const product = inventoryProducts.find(p => p.id === id);
   const dialog = document.getElementById('catalog-dialog');
   const form = document.getElementById('catalog-form');
@@ -55,7 +56,6 @@ function openCatalog(id, stock) {
     });
   }
   dialog.dataset.product = stock ? String(id) : '';
-  if (session.role === 'cashier') return;
 
   function field(key, caption, type = 'text', initial = '') {
     const label = document.createElement('label');

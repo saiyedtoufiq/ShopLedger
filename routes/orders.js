@@ -8,10 +8,11 @@ var orders = require('../lib/orders');
 var ledger = require('../lib/ledger');
 
 var dates = require('../lib/dates');
-var allow = require('./session').allow;
+const { can, requirePermission } = require('./session');
+const checkoutCreditError = 'Khata credit is unavailable for this sale. Ask a manager or choose another payment method.';
 var router = express.Router();
 
-router.get('/orders', transaction.route(['orders'], function (req, db) {
+router.get('/orders', requirePermission('orders'), transaction.route(['orders'], function (req, db) {
   var filters = {
     status: req.query.status || 'all',
     search: req.query.search || '',
@@ -27,9 +28,9 @@ router.get('/orders', transaction.route(['orders'], function (req, db) {
   return { body: orders.list(db, filters) };
 }));
 
-router.get('/orders/:id', transaction.orderRoute(order => ({ body: order })));
+router.get('/orders/:id', requirePermission('orders'), transaction.orderRoute(order => ({ body: order })));
 
-router.post('/orders', transaction.route(['orders', 'products', 'customers', 'auditLog', 'checkoutRequests'], function (req, db) {
+router.post('/orders', requirePermission('sales'), transaction.route(['orders', 'products', 'customers', 'auditLog', 'checkoutRequests'], function (req, db) {
   var body = req.body || {};
   var key = req.get('Idempotency-Key');
   var fingerprint;
@@ -97,7 +98,7 @@ router.post('/orders', transaction.route(['orders', 'products', 'customers', 'au
   if (paymentMode === 'khata' && status === 'completed') {
     var khataRes = ledger.chargeOrderToKhata(db, customerId, totals.total);
     if (!khataRes.ok) {
-      return { status: 409, body: { error: khataRes.error, field: 'customerId' } };
+      return { status: 409, body: { error: can(req, 'khata') ? khataRes.error : checkoutCreditError, field: 'customerId' } };
     }
   }
 
@@ -133,18 +134,20 @@ function transition(action, event, apply, permission) {
       return { status: 400, body: { error: 'Enter a cancellation reason of up to 500 characters.' } };
     }
     var result = apply(db, id, reason, req.staff.name);
-    if (!result.ok) return { status: 409, body: { error: result.error } };
+    if (!result.ok) return { status: 409, body: {
+      error: result.field === 'customerId' && !can(req, 'khata') ? checkoutCreditError : result.error
+    } };
     if (action === 'complete') result.order.completedBy = req.staff.name;
     store.appendAudit(db, event, result.order.status, req.staff.name, 'Order #' + result.order.id, reason);
     return { body: result.order };
   }));
 }
 
-transition('complete', 'ORDER_COMPLETED', orders.complete, allow('cashier', 'manager', 'admin'));
-transition('cancel', 'ORDER_CANCELLED', orders.cancel, allow('manager', 'admin'));
+transition('complete', 'ORDER_COMPLETED', orders.complete, requirePermission('sales'));
+transition('cancel', 'ORDER_CANCELLED', orders.cancel, requirePermission('orderManagement'));
 
 for (const preview of [true, false]) {
-  router.post('/orders/:id/returns' + (preview ? '/preview' : ''), allow('manager', 'admin'), async (req, res, next) => {
+  router.post('/orders/:id/returns' + (preview ? '/preview' : ''), requirePermission('orderManagement'), async (req, res, next) => {
     try {
       const result = await require('../lib/returns').run(req.params.id, req.body || {},
         req.get('Idempotency-Key'), req.staff.name, preview);
@@ -156,7 +159,7 @@ for (const preview of [true, false]) {
   });
 }
 
-router.post('/orders/:id/refund', allow('manager', 'admin'), async function (req, res) {
+router.post('/orders/:id/refund', requirePermission('orderManagement'), async function (req, res) {
   try {
     res.json(await require('../lib/refunds').run(req.params.id, req.body, req.staff));
   } catch (err) {
@@ -165,5 +168,5 @@ router.post('/orders/:id/refund', allow('manager', 'admin'), async function (req
   }
 });
 
-router.post('/orders/:id/upi', require('./upi').sync);
+router.post('/orders/:id/upi', requirePermission('sales'), require('./upi').sync);
 module.exports = router;

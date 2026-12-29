@@ -98,6 +98,7 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   await press('.skip-link');
   await wait('#main:focus');
   assert.equal((await page.request.get('/api/staff')).status(), 403);
+  assert.equal((await page.request.post('/api/staff', { data: { name: 'Unauthorized', role: 'cashier', password } })).status(), 403);
   await page.setViewportSize({ width: 320, height: 760 });
   await page.fill('#pos-search', 'Bulk');
   assert.ok(await page.locator('#qty-3').isVisible());
@@ -282,6 +283,77 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
     { name: 'Admin', role: 'admin' }, { name: 'Desk', role: 'manager' }
   ]);
   await audit('Staff');
+  await press('#staff-add');
+  await wait('#staff-create-form input[name="name"]:focus');
+  await audit('Add staff');
+  await page.fill('#staff-create-form input[name="name"]', 'Till');
+  await page.selectOption('#staff-create-form select[name="role"]', 'cashier');
+  await page.fill('#staff-create-form input[name="password"]', password);
+  await page.fill('#staff-create-form input[name="confirmation"]', password.slice(0, 8));
+  await press('#staff-create-form button[type="submit"]');
+  await wait('#staff-create-form input[name="confirmation"]:focus[aria-invalid="true"]');
+  await page.fill('#staff-create-form input[name="confirmation"]', password);
+  assert.deepEqual(await submit('#staff-create-form button[type="submit"]', '/api/staff', 201),
+    { name: 'Till', role: 'cashier' });
+  await wait('#staff-table tbody tr:has-text("Till")');
+  await wait('#staff-add:focus');
+  assert.match(await page.textContent('#staff-created'), /Created account for Till/);
+  assert.ok((await store.read()).auditLog.some(event => event.action === 'STAFF_ACCOUNT_CREATED' &&
+    event.actor === 'Admin' && event.record === 'Staff account Till'));
+
+
+  async function openStaffPage(name) {
+    const other = await browser.newPage({ baseURL, reducedMotion: 'reduce' });
+    other.setDefaultTimeout(8000);
+    other.on('pageerror', error => failures.add(error.message));
+    await other.goto('/');
+    await other.fill('#staff-name', name);
+    await other.fill('#staff-password', password);
+    await other.press('#signin button', 'Enter');
+    await other.locator('#qty-1').waitFor();
+    return other;
+  }
+
+  const manager = await openStaffPage('Desk');
+  await manager.press('#tab-activity', 'Enter');
+  await manager.locator('#activity-rows tr').first().waitFor();
+  const grants = page.locator('#manager-options input');
+  await grants.first().waitFor();
+  for (const checkbox of await grants.all()) {
+    await checkbox.setChecked(await checkbox.getAttribute('value') === 'daily');
+  }
+  await submit('#permissions-save', '/api/staff/permissions');
+  await wait('#permissions-state:has-text("Manager permissions saved")');
+  await manager.press('#activity-filters button:first-of-type', 'Enter');
+  await manager.locator('#tab-activity').waitFor({ state: 'hidden' });
+  await manager.locator('#view-new').waitFor();
+  const visibleSections = target => target.locator('#tabs a:visible').evaluateAll(links => links.map(link => link.id));
+  assert.deepEqual(await visibleSections(manager), ['tab-new', 'tab-orders', 'tab-daily']);
+  assert.equal((await manager.request.get('/api/customers')).status(), 403);
+  assert.equal((await manager.request.get('/api/reports/daily')).status(), 200);
+  await manager.close();
+
+  const cashier = await openStaffPage('Till');
+  assert.deepEqual(await visibleSections(cashier), ['tab-new', 'tab-orders']);
+  assert.equal(await cashier.locator('#kpi-strip').isVisible(), false);
+  await cashier.locator('#customer-select option[value="1"]').waitFor({ state: 'attached' });
+  assert.equal((await cashier.request.get('/api/customers')).status(), 403);
+  const cashierProducts = await cashier.request.get('/api/products').then(response => response.json());
+  assert.equal(cashierProducts[0].stock, undefined);
+  assert.ok(cashierProducts[0].sellable > 0);
+  await cashier.press('#qty-1', 'ArrowUp');
+  const [saleResponse] = await Promise.all([
+    cashier.waitForResponse(response => response.url().endsWith('/api/orders') && response.request().method() === 'POST'),
+    cashier.press('#place', 'Enter')
+  ]);
+  assert.equal(saleResponse.status(), 201);
+  const cashierSale = await saleResponse.json();
+  assert.equal((await cashier.request.get('/orders/' + cashierSale.id + '/invoice')).status(), 200);
+  await cashier.press('#tab-orders', 'Enter');
+  await cashier.locator('#orders tbody tr[data-row="' + cashierSale.id + '"]').waitFor();
+  assert.equal(await cashier.locator('#orders button[onclick^="cancelOrder"]').count(), 0);
+  await cashier.close();
+
 
   const description = 'Bulk item ' + 'LongProductName'.repeat(7);
   const largeInvoice = local('lib/invoice').render({ ...order,

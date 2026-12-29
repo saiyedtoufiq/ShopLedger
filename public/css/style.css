@@ -466,3 +466,11 @@ dialog form label > :is(input:not([type=checkbox]), select) { display: block; ma
   .tab-link[aria-current="page"], .cat-pill[aria-pressed="true"] { border: 2px solid Highlight; }
   .btn, .btn-link, .qty-btn, .remove-item { border-color: ButtonText; }
 }
+
+#view-staff > .panel + .panel { margin-top: var(--gap); }
+#manager-grants { min-width: 0; margin: 0 0 .85rem; border: 1px solid var(--line); border-radius: .5rem; }
+#manager-grants legend { font-weight: 700; }
+.manager-options { display: grid; gap: .25rem; margin-top: .4rem; }
+.manager-options input { flex: none; }
+#staff-create-form { align-items: start; }
+#staff-create-form > .dialog-actions { grid-column: 1 / -1; }

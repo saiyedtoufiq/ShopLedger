@@ -8,6 +8,10 @@ var previewVersion = 0;
 var pendingCheckout = null;
 var checkoutInFlight = false;
 
+function canAccess(grant) {
+  return session?.permissions.includes(grant) === true;
+}
+
 function get(url, cb) {
   var x = new XMLHttpRequest();
   x.open('GET', url);
@@ -17,6 +21,7 @@ function get(url, cb) {
     if (x.status === 401 && session) lockSession();
     var parsed = null;
     try { parsed = JSON.parse(x.responseText); } catch {}
+    if (parsed?.code === 'permission_denied') refreshSessionPermissions();
     cb(parsed, x.status);
   };
   x.onerror = x.ontimeout = x.onabort = function () { cb(null, 0); };
@@ -42,6 +47,7 @@ function post(url, data, cb, checkoutKey) {
     } catch (e) {
       return cb(0, { error: 'The server returned an unreadable response.' });
     }
+    if (parsed?.code === 'permission_denied') refreshSessionPermissions();
     cb(x.status, parsed);
   };
   x.onerror = x.ontimeout = x.onabort = function () {
@@ -110,12 +116,15 @@ function openDialog(dialog, fallback) {
 
 var expiryTimer;
 function loadDashboardSummary() {
-  get('/api/reports/dashboard', function (data) {
-    if (!data || !data.summary) {
-      document.getElementById('recon-alert-text').textContent = 'Unable to load shop summary';
+  if (!session) return;
+  const dashboard = canAccess('dashboard');
+  get(dashboard ? '/api/reports/dashboard' : '/api/checkout/status', function (data) {
+    if (!session || dashboard !== canAccess('dashboard')) return;
+    var s = dashboard ? data?.summary : data;
+    if (!s) {
+      if (dashboard) document.getElementById('recon-alert-text').textContent = 'Unable to load shop summary';
       return;
     }
-    var s = data.summary;
     document.getElementById('pending-option').textContent = 'Pending (hold for ' + s.pendingHours + ' h)';
     window.clearTimeout(expiryTimer);
     if (s.nextExpiry) {
@@ -127,6 +136,7 @@ function loadDashboardSummary() {
       }, delay);
     }
 
+    if (!dashboard) return;
     document.getElementById('kpi-revenue').textContent = fmtMoney(s.grossRevenue);
     document.getElementById('kpi-tax').textContent =
       'GST Collected: ' + fmtMoney(s.totalTaxCollected) + ' · Discounts: ' + fmtMoney(s.totalDiscountGiven);
@@ -135,14 +145,14 @@ function loadDashboardSummary() {
     document.getElementById('kpi-orders-sub').textContent =
       s.completedCount + ' completed / ' + s.pendingCount + ' pending (' + fmtMoney(s.pendingValue) + ') / ' + s.cancelledCount + ' cancelled / ' + s.expiredCount + ' expired';
 
-    document.getElementById('kpi-khata').textContent = fmtMoney(s.totalKhataReceivable);
+    if (canAccess('khata')) document.getElementById('kpi-khata').textContent = fmtMoney(s.totalKhataReceivable);
+    document.getElementById('badge-orders').textContent = s.totalOrders;
+    if (!canAccess('inventory')) return;
 
     var inv = s.inventory || {};
     document.getElementById('kpi-stock').textContent = (inv.totalSkus || 0) + ' SKUs';
     document.getElementById('kpi-stock-sub').textContent =
       (inv.outOfStockCount || 0) + ' out of stock · ' + (inv.lowStockCount || 0) + ' low stock';
-
-    document.getElementById('badge-orders').textContent = s.totalOrders;
 
     var alertBtn = document.getElementById('recon-alert-btn');
     var alertText = document.getElementById('recon-alert-text');
@@ -358,9 +368,10 @@ function renderCartItems(listEl, items, lines) {
 let productRequest = 0;
 function loadProducts() {
   const version = ++productRequest;
-  var include = document.getElementById('include-archived').checked;
+  const inventoryAccess = canAccess('inventory');
+  var include = inventoryAccess && document.getElementById('include-archived').checked;
   get('/api/products' + (include ? '?archived=all' : ''), function (data) {
-    if (version !== productRequest || !session) return;
+    if (version !== productRequest || !session || inventoryAccess !== canAccess('inventory')) return;
     if (!Array.isArray(data)) {
       showState('catalog-state', 'Could not load products. Use Refresh to try again.', 'error');
       showState('inventory-state', 'Could not load inventory. Use Refresh to try again.', 'error');
@@ -368,7 +379,7 @@ function loadProducts() {
     }
     showState('catalog-state', '');
     showState('inventory-state', data.length ? '' : 'No products in inventory.');
-    inventoryProducts = data;
+    inventoryProducts = inventoryAccess ? data : [];
     data = data.filter(p => !p.archived);
     var previous = getSelectedCartItems();
     allProducts = data;
@@ -403,15 +414,16 @@ function loadProducts() {
       updateCartPreview();
     }
     renderCatalogTable();
-    renderInventoryAuditTable();
+    if (inventoryAccess) renderInventoryAuditTable();
   });
 }
 
 var customerLoadVersion = 0;
 function loadCustomersDropdown() {
   const version = ++customerLoadVersion;
-  get('/api/customers', function (data) {
-    if (version !== customerLoadVersion || !session) return;
+  const khata = canAccess('khata');
+  get(khata ? '/api/customers' : '/api/checkout/customers', function (data) {
+    if (version !== customerLoadVersion || !session || khata !== canAccess('khata')) return;
     if (!data?.customers) {
       showState('customers-state', 'Could not load accounts. Use Refresh to try again.', 'error');
       return;
@@ -440,9 +452,9 @@ function loadCustomersDropdown() {
     settleSelect.innerHTML = settleOpts;
     settleSelect.value = selected;
     updateSettlementAccount();
-    document.getElementById('new-customer').hidden = session?.role === 'cashier';
+    document.getElementById('new-customer').hidden = !khata;
 
-    renderKhataTable(data.customers, data.settlements || []);
+    if (khata) renderKhataTable(data.customers, data.settlements || []);
   });
 }
 
@@ -512,10 +524,10 @@ function loadOrders() {
       }
       if (o.returns?.length) details += ' / ' + o.returns.map(r =>
         'R' + r.id + ' ' + fmtMoney(r.amountPaise / 100) + ' ' + r.refund.status).join(' / ');
-      if (session.role !== 'cashier' && st === 'completed' && o.pricingVersion === 1 && !o.returned) {
+      if (canAccess('orderManagement') && st === 'completed' && o.pricingVersion === 1 && !o.returned) {
         actions += ' <button class="btn btn-secondary" aria-label="Returns for order ' + Number(o.id) + '" onclick="openReturns(' + Number(o.id) + ')">Returns</button>';
       }
-      if (session.role !== 'cashier' && !o.returns?.length && (st === 'pending' || st === 'completed')) {
+      if (canAccess('orderManagement') && !o.returns?.length && (st === 'pending' || st === 'completed')) {
         actions += ' <button class="btn btn-danger-outline" aria-label="Cancel for order ' + Number(o.id) + '" onclick="cancelOrder(' + Number(o.id) + ')">Cancel</button>';
       }
       if (st === 'cancelled') {
@@ -532,7 +544,7 @@ function loadOrders() {
         details += ' / UPI refund ' + o.refund.status + ' ' + fmtMoney(o.refund.amount) +
           ' ' + (o.refund.paymentReference || '') + ' ' + (o.refund.reference || '');
         details += ' ' + (o.refund.proposedPayment || '') + ' ' + (o.refund.submittedBy || '');
-        if (session.role !== 'cashier' && o.refund.status !== 'refunded') {
+        if (canAccess('orderManagement') && o.refund.status !== 'refunded') {
           refundOrders[o.id] = o;
           if (o.refund.status === 'awaiting_approval') {
             if (session.role === 'admin' && session.name !== o.refund.submittedBy) {
@@ -661,7 +673,7 @@ function renderKhataTable(customers, settlements) {
       '<td class="r"><div class="row-actions"><button class="btn btn-secondary btn-sm" aria-label="Statement for ' +
       orderText(c.name) + '" onclick="showStatement(' + Number(c.id) + ')">Statement</button>' +
       (c.balance > 0 ? '<button class="btn btn-ghost btn-sm" onclick="prefillSettlement(' + Number(c.id) + ')">Settle</button>' : '') +
-      (!c.archived && session?.role !== 'cashier' ? '<button class="btn btn-ghost btn-sm" onclick="editCustomer(' + Number(c.id) + ')">Edit</button>' : '') +
+      (!c.archived && canAccess('khata') ? '<button class="btn btn-ghost btn-sm" onclick="editCustomer(' + Number(c.id) + ')">Edit</button>' : '') +
       '</div></td>' +
       '</tr>';
   }
@@ -687,7 +699,7 @@ window.prefillSettlement = function (customerId) {
 
 function renderInventoryAuditTable() {
   var html = '';
-  var manage = session && session.role !== 'cashier';
+  var manage = canAccess('inventory');
   document.getElementById('add-product').hidden = !manage;
   for (var p of inventoryProducts) {
     var sellable = p.sellable ?? p.stock;
@@ -714,10 +726,12 @@ function renderInventoryAuditTable() {
 }
 
 function loadGstReconciliation() {
+  if (!canAccess('inventory')) return;
   var pill = document.getElementById('recon-summary-pill');
   pill.className = 'status-pill';
   pill.textContent = 'Loading reconciliation…';
   get('/api/reports/gst-reconciliation', function (data) {
+    if (!canAccess('inventory')) return;
     if (!data?.rows) {
       pill.className = 'status-pill cancelled';
       pill.textContent = 'Could not load reconciliation';
@@ -780,11 +794,72 @@ const sectionTitles = {
   daily: 'Daily closing', activity: 'Staff activity', staff: 'Staff'
 };
 
+const sectionGrants = { new: 'sales', orders: 'orders', khata: 'khata', audit: 'inventory',
+  daily: 'daily', activity: 'activity', staff: 'admin' };
+let currentSection = 'new';
+
+function applyAccess() {
+  for (const [section, permission] of Object.entries(sectionGrants)) {
+    document.getElementById('tab-' + section).hidden = !canAccess(permission);
+  }
+  const dashboard = canAccess('dashboard');
+  document.getElementById('kpi-strip').hidden = !dashboard || currentSection !== 'new';
+  document.getElementById('badge-orders').hidden = !dashboard;
+  document.getElementById('recon-alert-btn').hidden = !dashboard || !canAccess('inventory');
+  document.getElementById('khata-kpi').hidden = !canAccess('khata');
+  document.getElementById('inventory-kpi').hidden = !canAccess('inventory');
+
+  if (!canAccess('inventory')) {
+    inventoryProducts = [];
+    for (const id of ['inventory-audit-table', 'recon-table']) document.querySelector('#' + id + ' tbody')?.replaceChildren?.();
+    document.getElementById('catalog-dialog').close?.();
+  }
+  if (!canAccess('khata')) {
+    customersList = customersList.filter(customer => !customer.archived).map(({ id, name }) => ({ id, name }));
+    document.querySelector('#customers-table tbody')?.replaceChildren?.();
+    document.getElementById('settlements-list').textContent = '';
+    document.getElementById('statement-content').textContent = '';
+    for (const id of ['account-dialog', 'statement-dialog']) document.getElementById(id).close?.();
+  }
+  if (!canAccess('activity')) document.getElementById('activity-rows').textContent = '';
+  if (!canAccess('daily')) {
+    document.getElementById('daily-results').hidden = true;
+    for (const id of ['daily-totals', 'daily-history', 'daily-matches', 'daily-entries']) {
+      document.getElementById(id).textContent = '';
+    }
+  }
+  if (!canAccess('orderManagement')) {
+    refundOrders = {};
+    document.getElementById('cancel-dialog').close?.();
+    document.getElementById('return-dialog').close?.();
+  }
+  if (!canAccess(sectionGrants[currentSection])) showTab('new');
+}
+
+let refreshingPermissions = false;
+function refreshSessionPermissions() {
+  if (session?.role !== 'manager' || refreshingPermissions) return;
+  const active = session;
+  refreshingPermissions = true;
+  get('/api/session', (account, status) => {
+    refreshingPermissions = false;
+    if (session !== active || status !== 200) return;
+    if (account.permissions.join(',') === active.permissions.join(',')) return;
+    session = account;
+    applyAccess();
+    loadProducts();
+    loadCustomersDropdown();
+    loadDashboardSummary();
+    if (currentSection === 'orders') loadOrders();
+  });
+}
+
 function showTab(which, moveFocus = true) {
-  if (!sectionTitles[which] || (which === 'staff' && session?.role !== 'admin')) return;
+  if (!Object.hasOwn(sectionGrants, which) || !canAccess(sectionGrants[which])) return;
+  currentSection = which;
   const heading = document.getElementById('screen-title');
   heading.textContent = sectionTitles[which];
-  document.getElementById('kpi-strip').hidden = which !== 'new';
+  document.getElementById('kpi-strip').hidden = which !== 'new' || !canAccess('dashboard');
   var tabs = Object.keys(sectionTitles);
   for (var i = 0; i < tabs.length; i++) {
     var t = tabs[i];
@@ -797,7 +872,7 @@ function showTab(which, moveFocus = true) {
     loadDashboardSummary();
   }
   if (which === 'activity') loadActivity();
-  if (which === 'staff') loadStaff();
+  if (which === 'staff') { loadStaff(); loadRolePermissions(); }
   if (which === 'daily') loadDaily();
   if (which === 'new') loadProducts();
   if (which === 'khata') loadCustomersDropdown();
@@ -840,14 +915,17 @@ document.querySelector('.cart-shortcut a').onclick = event => {
   document.getElementById('checkout-title').focus();
 };
 
+let staffDirectoryRequest = 0;
 function loadStaff() {
+  if (!canAccess('admin')) return;
+  const version = ++staffDirectoryRequest;
   const account = session;
   const button = document.getElementById('staff-refresh');
-  if (account?.role !== 'admin' || button.hasAttribute('aria-busy')) return;
   const body = document.querySelector('#staff-table tbody');
   button.setAttribute('aria-busy', 'true');
   showState('staff-state', 'Loading staff accounts…');
   get('/api/staff', (data, status) => {
+    if (version !== staffDirectoryRequest) return;
     button.removeAttribute('aria-busy');
     if (session !== account) return;
     if (status !== 200 || !Array.isArray(data?.accounts)) {
@@ -895,7 +973,7 @@ function syncCheckoutAccount() {
   const khata = document.getElementById('payment-mode').value === 'khata';
   document.getElementById('customer-select').required = khata;
   document.getElementById('checkout-account-info').textContent = account
-    ? account.type + ' · Balance ' + fmtMoney(account.balance)
+    ? canAccess('khata') && account.type ? account.type + ' · Balance ' + fmtMoney(account.balance) : ''
     : khata ? 'An account is required for a khata sale.' : '';
   var walkinGroup = document.getElementById('walkin-name-group');
   if (val) {
@@ -1059,6 +1137,7 @@ document.getElementById('btn-reset-orders').onclick = function () {
 var expiryLock;
 var previousName;
 function lockSession() {
+  document.getElementById('staff-create-dialog').close?.();
   document.getElementById('cancel-dialog').close?.();
   document.getElementById('return-dialog').close?.();
   document.getElementById('upi-dialog').close?.();
@@ -1066,6 +1145,7 @@ function lockSession() {
   session = null;
   document.body.className = 'locked';
   document.querySelector('#staff-table tbody').replaceChildren();
+  showState('staff-created', '');
   document.getElementById('signin-error').textContent = 'Session ended. Sign in again.';
   document.getElementById('staff-name').focus();
 }
@@ -1075,11 +1155,8 @@ function startSession(account) {
   if (previousName && previousName !== account.name) return window.location.reload();
   previousName = account.name;
   session = account;
-  document.getElementById('tab-activity').style.display = account.role === 'cashier' ? 'none' : '';
-  document.getElementById('tab-staff').hidden = account.role !== 'admin';
   document.body.className = '';
-  if ((account.role === 'cashier' && document.getElementById('view-activity').style.display === '') ||
-      (account.role !== 'admin' && document.getElementById('view-staff').style.display === '')) showTab('new', false);
+  applyAccess();
   document.getElementById('screen-title').focus({ preventScroll: true });
   if (typeof resumeUpi === 'function') resumeUpi();
   document.getElementById('account').textContent = account.name + ' / ' + account.role + (account.sandbox ? ' / TEST' : '');
@@ -1124,6 +1201,7 @@ document.getElementById('signout').onclick = function () {
   });
 };
 if (window.addEventListener) {
+  window.addEventListener('focus', refreshSessionPermissions);
   window.addEventListener('storage', function (event) {
     if (event.key === 'shopledger-session' && session) lockSession();
   });

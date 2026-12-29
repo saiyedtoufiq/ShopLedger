@@ -7,7 +7,7 @@ let activityRequest = 0;
 let activityQuery;
 
 function loadActivity(page = 1, refresh = true) {
-  if (!session || session.role === 'cashier') return;
+  if (!canAccess('activity')) return;
   const version = ++activityRequest;
   const rows = document.getElementById('activity-rows');
   const message = document.getElementById('activity-message');
@@ -17,7 +17,7 @@ function loadActivity(page = 1, refresh = true) {
   if (refresh) activityQuery = new URLSearchParams(new FormData(activityForm));
   activityQuery.set('page', page);
   get('/api/activity?' + activityQuery, (result, status) => {
-    if (version !== activityRequest || !session || session.role === 'cashier') return;
+    if (version !== activityRequest || !canAccess('activity')) return;
     if (status !== 200 || !result) {
       showState('activity-message', result?.error || 'Unable to load activity.', 'error');
       return;

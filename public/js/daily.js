@@ -125,12 +125,13 @@ const loadDaily = (() => {
   }
 
   function load() {
+    if (!canAccess('daily')) return;
     const ticket = ++version;
     el('results').hidden = true;
     showState('daily-message', 'Loading…');
     const query = from.value ? '?from=' + from.value + '&to=' + to.value : '';
     get(url + query, (data, status) => {
-      if (ticket !== version) return;
+      if (ticket !== version || !canAccess('daily')) return;
       if (status !== 200 || !data) showState('daily-message', data?.error || 'Unable to load daily report.', 'error');
       else render(data, ticket);
     });

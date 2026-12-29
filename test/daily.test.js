@@ -51,7 +51,7 @@ test('daily totals, closing history and two-sided UPI statement matching', async
   settings.storage = path.join(fixture, 'data/test.sqlite');
   store = require(path.join(fixture, 'lib/store'));
   const password = require('node:crypto').randomUUID().slice(0, 12);
-  await require(path.join(fixture, 'lib/staff')).setAccount('Till', 'cashier', password);
+  await require(path.join(fixture, 'lib/staff')).setAccount('Till', 'manager', password);
   server = require(path.join(fixture, 'server')).listen(0, '127.0.0.1');
   await require('node:events').once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port + '/api/';
@@ -119,6 +119,7 @@ test('daily tab previews cash difference and imports a statement without losing 
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   for (const [, id] of html.matchAll(/id="([^"]+)"/g)) elements[id] = createElement();
   const context = {
+    canAccess: grant => grant === 'daily',
     document: { getElementById: id => elements[id], createElement },
     showState: (id, text) => { elements[id].textContent = text; },
     fmtMoney: v => v.toFixed(2), requestKey: () => 'count_1',

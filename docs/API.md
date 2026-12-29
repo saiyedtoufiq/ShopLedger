@@ -4,9 +4,9 @@ The API is served by the same Express app as the browser UI. Send JSON request b
 
 ## Staff sessions
 
-Use POST /api/login with JSON fields name and password. Keep the returned HttpOnly session cookie for API and invoice requests. GET /api/session returns name, role, expiresAt in epoch milliseconds and sandbox availability. POST /api/logout with an empty JSON object invalidates the cookie. Missing or expired sessions return 401. Insufficient permissions return 403. Login attempts are limited to ten per IP in one minute until success. Use the [local setup command](../README.md#staff-setup) for account management.
+Use POST /api/login with JSON fields name and password. Keep the returned HttpOnly session cookie for API and invoice requests. GET /api/session returns name, role, expiresAt in epoch milliseconds, sandbox availability, and the effective permissions array. POST /api/logout with an empty JSON object invalidates the cookie. Missing or expired sessions return 401. Insufficient permissions return 403. Login attempts are limited to ten per IP in one minute until success. Administrators can create staff accounts in the app. Use the [local setup command](../README.md#staff-setup) for initial administrator setup and password resets.
 
-All three roles can read business data, create and complete orders, print invoices and record settlements. Cancellation and refund submission require manager or admin. Refund approval, rejection and store exports require admin. The server identifies actors from sessions and ignores any staff names in action payloads.
+All roles have the fixed sales and order history permissions. These cover checkout, active product and customer pickers, completing orders, UPI status, and printable invoices. Customer Khata, inventory and GST, daily closing, activity, shop summary, and order management are separate manager permissions that an administrator can configure. Order management permits cancellation, returns and refund submission. Only administrators can edit role permissions, export the store, or approve or reject refunds. The server takes actor names from sessions.
 
 ## Disposable release exercise
 
@@ -110,10 +110,15 @@ Order history uses the original order date in India, newest first, with higher I
 | `POST /api/customers/:id/edit` | Changed account details | Updated customer |
 | `POST /api/customers/:id/archive` | Empty object | Archived customer |
 | `POST /api/customers/:id/settle` | Required amount and optional mode, date, note and reference | 201 with settlement and updated customer |
-| `GET /api/customers/:id/statement` | Optional inclusive from and to dates, format of print or csv | Statement JSON by default, printable HTML or CSV attachment |
-| `GET /api/reports/dashboard` | | `{ shop, summary, recentAudit }` |
-| `GET /api/reports/gst-reconciliation` | | Counts, summed absolute total differences, and per-order comparisons for completed sales |
+| `GET /api/customers/:id/statement` | Customer Khata permission. Optional inclusive from and to dates, format of print or csv | Statement JSON by default, printable HTML or CSV attachment |
+| `GET /api/reports/dashboard` | Shop summary permission. Khata and inventory totals require their corresponding permissions. | `{ shop, summary, recentAudit }` |
+| `GET /api/reports/gst-reconciliation` | Inventory and GST permission. | Counts, summed absolute total differences, and per-order comparisons for completed sales |
+| `GET /api/checkout/customers` | Sales permission. | `customers` with only active accounts' `id` and `name`. |
+| `GET /api/checkout/status` | Sales permission. | Reservation `pendingHours` and `nextExpiry`. |
+| `GET /api/staff/permissions` | Admin only. | The enabled `manager` permission keys and the available `options` with keys and labels. |
+| `POST /api/staff/permissions` | Admin only. Send `manager` with the new selection and `expected` with the last loaded selection. | Saved `manager` keys. An outdated conflicting edit returns 409. |
 | `GET /api/staff` | Admin only. | `accounts` with username (`name`) and `role`, sorted by username. |
+| `POST /api/staff` | Admin only. Send `name`, `role` (`cashier`, `manager`, or `admin`), and `password` (8 to 12 characters). | 201 with `name` and `role`. An existing username returns 409. |
 | `GET /api/activity` | Manager or admin. Optional inclusive IST dates `from` and `to` (YYYY-MM-DD), case-insensitive partial filters `actor`, `action`, `record`, and `page` starting at 1. | `total` and up to 50 newest-first `entries` with UTC `ts`, actor, action, record, details and reason. Older entries may have only free-text details. |
 | `GET /api/admin/export` | Admin session required. Staff credentials excluded. | Full JSON store |
 
@@ -164,7 +169,7 @@ Confirm cash only when paying the refund. Khata reverses the debit and can leave
 
 ## Daily cash and UPI reconciliation
 
-Open **Daily closing** and select an inclusive Asia/Kolkata date range. The default is today. The report is available to signed-in staff. Amounts in the API are integer paise.
+Open **Daily closing** and select an inclusive Asia/Kolkata date range. The default is today. The report requires the daily closing permission. Amounts in the API are integer paise.
 
 - GET /api/reports/daily?from=2025-01-01&to=2025-01-01 returns totals by payment mode, dated ledger entries, expectedPaise and saved counts. Omitting to selects the from day.
 - Sales use completion time, falling back to the original sale date for older records. A later cancellation retains the sale and reverses cash or khata on the cancellation day. UPI refunds use the recorded successful refund date. Khata sales are credit sales. Settlements use the receipt date and mode, even for a backdated entry.

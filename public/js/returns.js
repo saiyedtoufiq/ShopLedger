@@ -1,12 +1,13 @@
 'use strict';
 
 function openReturns(id) {
+  if (!canAccess('orderManagement')) return;
   const element = name => document.getElementById('return-' + name);
   const dialog = element('dialog');
   const form = element('form');
   const root = '/api/orders/' + id;
   const user = session;
-  const current = () => session === user && dialog.open && dialog.dataset.order === String(id);
+  const current = () => session?.name === user.name && canAccess('orderManagement') && dialog.open && dialog.dataset.order === String(id);
   dialog.dataset.order = String(id);
   element('title').textContent = 'Returns · Order #' + id;
   form.reset();

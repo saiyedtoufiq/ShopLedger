@@ -39,7 +39,7 @@ function markPaymentError(name, message) {
 
 settlementForm.onsubmit = function (event) {
   event.preventDefault();
-  if (paymentInFlight) return;
+  if (!canAccess('khata') || paymentInFlight) return;
   if (!payment) {
     const [id, amount, date, mode, reference, note] = paymentFields.map(name => paymentField(name).value);
     for (const name of paymentFields) clearPaymentError(name);
@@ -90,6 +90,7 @@ settlementForm.onsubmit = function (event) {
 };
 
 function editCustomer(id) {
+  if (!canAccess('khata')) return;
   const customer = customersList.find(c => c.id === id);
   const dialog = khataField('account-dialog');
   const form = khataField('account-form');
@@ -130,6 +131,7 @@ function editCustomer(id) {
 
 let statementVersion = 0;
 function showStatement(id) {
+  if (!canAccess('khata')) return;
   const dialog = khataField('statement-dialog');
   const form = khataField('statement-form');
   const content = khataField('statement-content');

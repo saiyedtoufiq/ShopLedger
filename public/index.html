@@ -34,7 +34,7 @@
         <span id="account"></span>
         <button id="signout" class="meta-chip">Sign out</button>
         <span class="meta-chip" id="shop-gstin">GSTIN: 27AAAAA0000A1Z5</span>
-        <button class="alert-chip" id="recon-alert-btn" title="View Accountant Invoice Reconciliation">
+        <button class="alert-chip" id="recon-alert-btn" hidden title="View Accountant Invoice Reconciliation">
           <span class="dot"></span>
           <span id="recon-alert-text">Checking GST reconciliation…</span>
         </button>
@@ -48,14 +48,14 @@
         New sale
       </a>
       <a href="#orders" id="tab-orders" class="tab-link">
-        Order History <span class="tab-badge" id="badge-orders">0</span>
+        Order History <span class="tab-badge" id="badge-orders" hidden>0</span>
       </a>
-      <a href="#khata" id="tab-khata" class="tab-link">
+      <a href="#khata" id="tab-khata" hidden class="tab-link">
         Khata
       </a>
-      <a href="#activity" id="tab-activity" class="tab-link" style="display:none">Activity</a>
-      <a href="#daily" id="tab-daily" class="tab-link">Daily closing</a>
-      <a href="#audit" id="tab-audit" class="tab-link">
+      <a href="#activity" id="tab-activity" class="tab-link" hidden>Activity</a>
+      <a href="#daily" id="tab-daily" hidden class="tab-link">Daily closing</a>
+      <a href="#audit" id="tab-audit" hidden class="tab-link">
         Inventory &amp; GST <span class="tab-badge warn" id="badge-audit">!</span>
       </a>
       <a href="#staff" id="tab-staff" class="tab-link" hidden>Staff</a>
@@ -64,7 +64,7 @@
 
   <main id="main" tabindex="-1" class="container">
     <h1 id="screen-title" tabindex="-1">New sale</h1>
-    <details id="kpi-strip" class="shop-summary" open>
+    <details id="kpi-strip" class="shop-summary" open hidden>
       <summary>Shop summary</summary>
       <div class="kpi-grid">
       <div class="kpi-card">
@@ -77,12 +77,12 @@
         <div class="kpi-value" id="kpi-orders">0</div>
         <div class="kpi-foot" id="kpi-orders-sub">0 completed &middot; 0 pending &middot; 0 cancelled</div>
       </div>
-      <div class="kpi-card">
+      <div class="kpi-card" id="khata-kpi" hidden>
         <div class="kpi-label">Khata receivables</div>
         <div class="kpi-value" id="kpi-khata">₹0.00</div>
         <div class="kpi-foot">Across registered retail &amp; wholesale accounts</div>
       </div>
-      <div class="kpi-card">
+      <div class="kpi-card" id="inventory-kpi" hidden>
         <div class="kpi-label">Inventory</div>
         <div class="kpi-value" id="kpi-stock">0 SKUs</div>
         <div class="kpi-foot" id="kpi-stock-sub">0 out of stock &middot; 0 low stock</div>
@@ -538,10 +538,13 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Staff accounts</h2>
-            <p class="panel-desc">Add accounts or change access from the server with <code>node lib/staff.js USERNAME ROLE</code>.</p>
           </div>
-          <button type="button" id="staff-refresh" class="btn btn-ghost">Refresh</button>
+          <div class="filter-actions">
+            <button type="button" id="staff-add" class="btn btn-primary">Add staff</button>
+            <button type="button" id="staff-refresh" class="btn btn-ghost">Refresh</button>
+          </div>
         </div>
+        <p id="staff-created" class="state" role="status"></p>
         <p id="staff-state" class="state" role="status"></p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Staff accounts table">
           <table id="staff-table" class="data-table">
@@ -550,9 +553,62 @@
           </table>
         </div>
       </div>
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="role-permissions-title">Role permissions</h2>
+            <p class="panel-desc">Cashiers and managers can take orders and view Order History. Administrators have full access.</p>
+          </div>
+          <button type="button" id="permissions-reload" class="btn btn-ghost">Reload permissions</button>
+        </div>
+        <form id="permissions-form" class="drawer-body" aria-labelledby="role-permissions-title">
+          <fieldset id="manager-grants" disabled aria-describedby="manager-access-help">
+            <legend>Additional access for managers</legend>
+            <p id="manager-access-help" class="panel-desc">Changes apply to every manager.</p>
+            <div id="manager-options" class="manager-options"></div>
+          </fieldset>
+          <button id="permissions-save" type="submit" class="btn btn-primary" disabled>Save manager permissions</button>
+          <p id="permissions-state" class="state" role="status"></p>
+        </form>
+      </div>
     </section>
   </main>
 
+  <dialog id="staff-create-dialog" aria-labelledby="staff-create-title">
+    <h2 id="staff-create-title">Add staff</h2>
+    <form id="staff-create-form">
+      <div>
+        <label>Username
+          <input name="name" autocomplete="off" required minlength="2" maxlength="48"
+            pattern="[A-Za-z0-9_.\-]{2,48}" aria-describedby="staff-username-help" autofocus>
+        </label>
+        <p class="panel-desc" id="staff-username-help">2 to 48 letters, numbers, periods, underscores, or hyphens.</p>
+      </div>
+      <label>Role
+        <select name="role" required>
+          <option value="cashier">Cashier</option>
+          <option value="manager">Manager</option>
+          <option value="admin">Administrator</option>
+        </select>
+      </label>
+      <div>
+        <label>Password
+          <input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="12"
+            aria-describedby="staff-password-help">
+        </label>
+        <p class="panel-desc" id="staff-password-help">8 to 12 characters.</p>
+      </div>
+      <label>Confirm password
+        <input name="confirmation" type="password" autocomplete="new-password" required minlength="8" maxlength="12">
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary">Create account</button>
+        <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">Cancel</button>
+      </div>
+    </form>
+    <p id="staff-create-error" class="err" role="alert"></p>
+    <p id="staff-create-status" class="state" role="status"></p>
+  </dialog>
   <dialog id="cancel-dialog" aria-labelledby="cancel-title" aria-describedby="cancel-help">
     <h2 id="cancel-title">Cancel order</h2>
     <p id="cancel-help">Cancelling releases a reservation or reverses the recorded sale.</p>
@@ -632,6 +688,8 @@
   <script src="js/upi.js"></script>
   <script src="js/app.js"></script>
   <script src="js/activity.js"></script>
+  <script src="js/permissions.js"></script>
+  <script src="js/staff.js"></script>
   <script src="js/daily.js"></script>
   <script src="js/khata.js"></script>
   <script src="js/catalog.js"></script>

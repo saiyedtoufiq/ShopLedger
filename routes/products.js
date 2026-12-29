@@ -5,17 +5,23 @@ var tax = require('../lib/tax');
 var coupons = require('../lib/coupons');
 
 const catalog = require('../lib/catalog');
-const manage = require('./session').allow('manager', 'admin');
+const { can, requirePermission } = require('./session');
+const manage = requirePermission('inventory');
 const store = require('../lib/store');
 const defaultLevel = require('../config').inventory.defaultReorderLevel;
 
 var router = express.Router();
 
-router.get('/products', transaction.route(['products'], function (req, db) {
+router.get('/products', requirePermission('sales'), transaction.route(['products'], function (req, db) {
   var category = req.query.category;
   var search = (req.query.search || '').toLowerCase().trim();
 
-  var list = db.products.filter(p => !p.archived || req.query.archived === "all").map(function (p) {
+  const inventoryAccess = can(req, 'inventory');
+  const archived = req.query.archived === 'all';
+  if (archived && !inventoryAccess) return { status: 403, body: {
+    error: 'Insufficient staff permissions', code: 'permission_denied'
+  } };
+  var list = db.products.filter(p => !p.archived || archived).map(function (p) {
     return {
       id: p.id,
       sku: p.sku || ('SKU-' + p.id),
@@ -25,12 +31,14 @@ router.get('/products', transaction.route(['products'], function (req, db) {
       hsn: p.hsn || '',
       gstPercent: tax.getSlabPercent(p),
       price: p.price,
-      stock: p.stock,
-      reserved: p.reserved || 0,
       sellable: inventory.getSellableStock(p),
-      archived: !!p.archived,
-      lowStock: !p.archived && inventory.getSellableStock(p) <= (p.reorderLevel ?? defaultLevel),
-      reorderLevel: p.reorderLevel ?? defaultLevel
+      ...(inventoryAccess ? {
+        stock: p.stock,
+        reserved: p.reserved || 0,
+        archived: !!p.archived,
+        lowStock: !p.archived && inventory.getSellableStock(p) <= (p.reorderLevel ?? defaultLevel),
+        reorderLevel: p.reorderLevel ?? defaultLevel
+      } : {})
     };
   });
 
@@ -52,7 +60,7 @@ router.get('/products', transaction.route(['products'], function (req, db) {
   return { body: list };
 }));
 
-router.get('/products/:id/movements', transaction.route(['products'], (req, db) => {
+router.get('/products/:id/movements', manage, transaction.route(['products'], (req, db) => {
   const p = inventory.find(db.products, req.params.id);
   if (!p) return { status: 404, body: { error: 'Unknown product' } };
   return { body: { stock: p.stock, reserved: p.reserved || 0,
@@ -94,7 +102,7 @@ router.post('/products/:id/edit', manage, change('edit'));
 router.post('/products/:id/archive', manage, change('archive'));
 router.post('/products/:id/movements', manage, change('movement'));
 
-router.get('/coupons', function (req, res) {
+router.get('/coupons', requirePermission('sales'), function (req, res) {
   res.json(coupons.listActive());
 });
 
