@@ -1,0 +1,101 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: clamp(.5rem, 3vw, 2rem);
+  background: #f2f5f2;
+  color: #172e28;
+  font: .9rem/1.45 "Segoe UI", system-ui, sans-serif;
+}
+.sheet {
+  max-width: 74rem;
+  margin: auto;
+  padding: clamp(.65rem, 3vw, 2rem);
+  background: white;
+  border: 1px solid #dce5de;
+  border-radius: .75rem;
+  overflow-wrap: anywhere;
+}
+.statement .sheet { max-width: 64rem; }
+.hdr, .info-grid, .actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: .85rem;
+}
+.hdr { border-bottom: 2px solid currentColor; padding-bottom: .8rem; margin-bottom: 1rem; }
+.hdr > * { min-width: 0; }
+h1, h2, h3, p, dl, dd { margin: 0; }
+h1 { font-size: 1.55rem; line-height: 1.2; }
+h2 { font-size: 1.15rem; }
+h3 { font-size: 1rem; }
+.meta, .actions { color: #4f655b; font-size: .84rem; }
+.meta { margin-block: .2rem; }
+.badge { font-weight: 750; color: #126548; }
+.invoice-id { text-align: right; }
+.info-grid, .statement-summary { padding: .75rem; border: 1px solid #dce5de; background: #f5f8f5; margin-bottom: 1rem; }
+.info-grid > div { flex: 1 1 9rem; }
+.statement-account { margin-bottom: .8rem; }
+.statement-summary { display: flex; flex-wrap: wrap; gap: .75rem; }
+.statement-summary div { flex: 1 1 8rem; }
+.statement-summary dd { font-weight: 750; font-variant-numeric: tabular-nums; }
+.document-table { overflow: auto; }
+.document-table > table { min-width: 42rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .55rem; border-bottom: 1px solid #c4d1c8; text-align: left; vertical-align: top; }
+thead th, .balance-row { border-bottom: 1.5px solid currentColor; background: #edf3ed; }
+.balance-row { font-weight: 700; }
+.r { text-align: right; font-variant-numeric: tabular-nums; }
+.totals-wrap { width: min(100%, 24rem); margin: 1rem 0 0 auto; }
+.totals-table caption { text-align: left; padding: .35rem .55rem; font-weight: 700; border-bottom: 1px solid currentColor; }
+.grand td { border-top: 2px solid currentColor; font-size: 1.08em; font-weight: 750; }
+.warn-box { margin-top: .85rem; padding: .7rem; border: 1px solid currentColor; color: #96352f; }
+.document-return { margin-top: 1rem; padding-top: .5rem; border-top: 1px solid #c4d1c8; }
+.actions { margin-top: 1rem; align-items: center; }
+.btn-print {
+  background: #126548;
+  color: white;
+  border: 1px solid transparent;
+  border-radius: .45rem;
+  padding: .55rem .8rem;
+  min-height: 2.5rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+:focus-visible { outline: 3px solid #2355a5; outline-offset: 2px; }
+@media (max-width: 38rem) {
+  .invoice-id { text-align: left; }
+}
+@page { size: A4 portrait; margin: 12mm; }
+@page invoice { size: A4 landscape; margin: 12mm; }
+@media print {
+  body { margin: 0; padding: 0; color: #000; background: #fff; font-size: 10pt; }
+  body.invoice { page: invoice; }
+  .sheet { max-width: none !important; border: 0; border-radius: 0; padding: 0; }
+  .meta, .actions, .badge, .warn-box { color: inherit; }
+  .meta, .actions { font-size: 9pt; }
+  .btn-print { display: none; }
+  .document-table { overflow: visible; }
+  .document-table > table { min-width: 0; table-layout: fixed; }
+  thead { display: table-header-group; }
+  tr, .hdr, .info-grid, .statement-summary, .totals-wrap, .warn-box { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+  thead th, .balance-row, .info-grid, .statement-summary { background: none; }
+  th, td { padding: 1.4mm; border-color: #777; }
+  .invoice-lines td.r { font-size: 9pt; }
+  .invoice-lines th:nth-child(1) { width: 3%; }
+  .invoice-lines th:nth-child(2) { width: 17%; }
+  .invoice-lines th:nth-child(3), .invoice-lines th:nth-child(4) { width: 5%; }
+  .invoice-lines th:nth-child(5), .invoice-lines th:nth-child(7), .invoice-lines th:nth-child(10) { width: 10%; }
+  .invoice-lines th:nth-child(6), .invoice-lines th:nth-child(8) { width: 11%; }
+  .invoice-lines th:nth-child(9) { width: 4%; }
+  .invoice-lines th:nth-child(11) { width: 14%; }
+  .statement-lines th:nth-child(1) { width: 12%; }
+  .statement-lines th:nth-child(2) { width: 11%; }
+  .statement-lines th:nth-child(3) { width: 14%; }
+  .statement-lines th:nth-child(4) { width: 8%; }
+  .statement-lines th:nth-child(5) { width: 20%; }
+  .statement-lines th:nth-child(6) { width: 16%; }
+  .statement-lines th:nth-child(7) { width: 19%; }
+}

@@ -24,7 +24,9 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
     sandbox: true,
     products: [
       { id: 1, name: 'Sample rice', category: 'Grains', sku: 'S1', hsn: '1006', price: 1300, stock: 5 },
-      { id: 2, name: 'Sample tea', category: 'Drinks', sku: 'S2', hsn: '0902', price: 700, stock: 4 }
+      { id: 2, name: 'Sample tea', category: 'Drinks', sku: 'S2', hsn: '0902', price: 700, stock: 4 },
+      { id: 3, name: 'Bulk' + 'LongProductName'.repeat(7), category: 'Bulk', sku: 'B123456789',
+        hsn: '1006', price: 2147483647, stock: 150000 }
     ], customers: [{ id: 1, name: 'Sample account', creditLimit: 5000 }]
   }));
   Object.assign(process.env, { SHOPLEDGER_HTTPS: '0', RAZORPAY_KEY_ID: 'rzp_test_local',
@@ -33,6 +35,7 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   store = local('lib/store');
   const password = require('node:crypto').randomUUID().slice(0, 12);
   await local('lib/staff').setAccount('Desk', 'manager', password);
+  await local('lib/staff').setAccount('Admin', 'admin', password);
   let qr, payment;
   t.mock.method(local('lib/razorpay'), 'request', async (route, body) => {
     if (route === 'payments/qr_codes') {
@@ -50,13 +53,14 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   await once(server, 'listening');
   browser = await chromium.launch(process.env.CHROME_PATH ?
     { executablePath: process.env.CHROME_PATH } : { channel: 'msedge' });
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const baseURL = 'http://127.0.0.1:' + server.address().port;
+  const page = await browser.newPage({ baseURL, reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
   const failures = new Set();
   page.on('pageerror', e => failures.add(e.message));
   await page.route('https://example.invalid/qr', route => route.fulfill({
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>' }));
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('/');
   async function audit(name, target = page) {
     if (!await target.evaluate(() => Boolean(window.axe))) await target.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
     const problems = await target.evaluate(async () => {
@@ -91,6 +95,16 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   await page.keyboard.type(password);
   await page.keyboard.press('Enter');
   await wait('#qty-1');
+  assert.equal((await page.request.get('/api/staff')).status(), 403);
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.fill('#pos-search', 'Bulk');
+  assert.ok(await page.locator('#qty-3').isVisible());
+  assert.equal(await page.locator('#products').evaluate(table =>
+    table.closest('.table-wrap').scrollWidth <= table.closest('.table-wrap').clientWidth + 1), true);
+  await press('.cart-shortcut a');
+  assert.equal(await page.locator('#checkout-title:focus').count(), 1);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.fill('#pos-search', '');
   await page.focus('#pos-search');
   for (let i = 0; i < 10 && !(await page.locator('#qty-1:focus').count()); i++) await page.keyboard.press('Tab');
   assert.equal(await page.locator('#qty-1:focus-visible').count(), 1);
@@ -109,6 +123,7 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   const [invoice] = await Promise.all([page.waitForEvent('popup'), press('#msg a')]);
   await invoice.waitForLoadState();
   assert.ok((await invoice.textContent('.grand')).includes(order.total.toFixed(2)));
+  assert.equal(await invoice.textContent('.totals-table caption'), 'Totals for INV-' + order.id);
   await invoice.evaluate(() => { window.print = () => { window.printRequested = true; }; });
   await invoice.press('.btn-print', 'Enter');
   assert.equal(await invoice.evaluate(() => window.printRequested), true);
@@ -152,6 +167,14 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
     page.once('dialog', dialog => dialog.accept('Test cancellation'));
     await submit(button, '/api/orders/' + id + '/cancel');
   }
+  await press('#tab-orders');
+  const returns = '#orders button[onclick="openReturns(' + order.id + ')"]';
+  await wait(returns);
+  await press(returns);
+  await wait('#return-form');
+  await audit('Returns');
+  await page.keyboard.press('Escape');
+  await wait(returns + ':focus');
   await cancel(order.id);
   await wait('#orders .cancelled');
   await audit('Orders');
@@ -163,6 +186,13 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   const upi = await submit('#place', '/api/orders', 201);
   await wait('#upi-image');
   await audit('UPI');
+  assert.match(await page.textContent('#upi-expiry'), /Time left [0-9]+:[0-9]{2}/);
+  assert.equal(await page.textContent('#upi-amount'), '₹' + upi.total.toFixed(2));
+  await press('#upi-alternative');
+  await wait('#orders button[onclick="openUpi(' + upi.id + ')"]');
+  assert.match(await page.textContent('#orders-action-msg'), /verify the order is unpaid/);
+  await press('#orders button[onclick="openUpi(' + upi.id + ')"]');
+  await wait('#upi-image');
   await page.keyboard.press('Tab');
   assert.equal(await page.locator('#upi-dialog :focus-visible').count(), 1);
   await page.keyboard.press('Shift+Tab');
@@ -173,7 +203,8 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   assert.match(await page.locator('#upi-dialog').ariaSnapshot(), /dialog.*Test UPI.*status.*Payment confirmed/s);
   await page.keyboard.press('Escape');
   await page.waitForSelector('#upi-dialog', { state: 'hidden' });
-  await wait('#place:focus');
+  await wait('#orders tr:has-text("Completed")');
+  await wait('#screen-title:focus');
   await cancel(upi.id);
   page.once('dialog', dialog => dialog.accept());
   const refund = await submit('button[onclick="sandboxRefund(' + upi.id + ')"]', '/api/orders/' + upi.id + '/refund');
@@ -187,6 +218,47 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   assert.equal(await page.locator('#activity-rows tr').count(), 1);
   await press('#tab-daily');
   await audit('Daily');
-  assert.deepEqual((await store.read()).products.map(p => p.stock), [5, 4]);
+  assert.deepEqual((await store.read()).products.map(p => p.stock), [5, 4, 150000]);
+  await page.locator('#signout').click();
+  await page.fill('#staff-name', 'Admin');
+  await page.fill('#staff-password', password);
+  await submit('#signin button', '/api/login');
+  await wait('#account:has-text("Admin / admin")');
+  await wait('#tab-staff');
+  await press('#tab-staff');
+  await wait('#staff-table tr:has-text("Admin")');
+  const roster = await page.request.get('/api/staff');
+  assert.deepEqual((await roster.json()).accounts, [
+    { name: 'Admin', role: 'admin' }, { name: 'Desk', role: 'manager' }
+  ]);
+  await audit('Staff');
+
+  const description = 'Bulk item ' + 'LongProductName'.repeat(7);
+  const largeInvoice = local('lib/invoice').render({ ...order,
+    items: Array.from({ length: 65 }, (_, i) => ({
+      ...order.items[i % order.items.length], name: description, description, price: 2147483647
+    }))
+  });
+  const largeStatement = local('lib/statement').print({
+    customerId: 1, name: description, openingBalance: 0, closingBalance: 139586437055,
+    sales: 139586437055, reversals: 0, settlements: 0,
+    entries: Array.from({ length: 65 }, (_, i) => ({
+      type: 'Sale', date: '2026-12-29', reference: 'Order #' + i, note: description,
+      amount: 2147483647, balance: (i + 1) * 2147483647
+    }))
+  });
+  for (const [name, html] of [['invoice', largeInvoice], ['statement', largeStatement]]) {
+    await page.route('**/layout-check-' + name, route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.goto('/layout-check-' + name);
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await page.locator('.btn-print').isVisible(), false);
+    assert.deepEqual(await page.locator('.document-table table').evaluate(table => {
+      const header = table.tHead;
+      return [getComputedStyle(header).display, getComputedStyle(table.tBodies[0].rows[0]).breakInside,
+        getComputedStyle(table).color];
+    }), ['table-header-group', 'avoid', 'rgb(0, 0, 0)']);
+    const pdf = await page.pdf({ preferCSSPageSize: true });
+    assert.ok((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length > 1);
+  }
   assert.deepEqual([...failures], []);
 });

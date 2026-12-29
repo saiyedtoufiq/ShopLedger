@@ -39,7 +39,7 @@ paymentButton.onclick = function () {
       return;
     }
     payment = null;
-    paymentButton.textContent = 'Record Payment Settlement';
+    paymentButton.textContent = 'Record payment';
     for (const name of paymentFields) paymentField(name).disabled = false;
     if (status !== 201) {
       message.textContent = result?.error || 'Could not record payment.';
@@ -91,7 +91,7 @@ function editCustomer(id) {
   archive.onclick = () => {
     if (confirm('Archive this account? Outstanding payments and statements remain available.')) save(path + '/archive', {});
   };
-  dialog.showModal();
+  openDialog(dialog, 'screen-title');
 }
 
 let statementVersion = 0;
@@ -118,7 +118,7 @@ function showStatement(id) {
         ' · Opening ' + fmtMoney(s.openingBalance) + ' · Sales ' + fmtMoney(s.sales) + ' · Reversals ' +
         fmtMoney(s.reversals) + ' · Settlements ' + fmtMoney(s.settlements) + '</p>' +
         (s.unitemizedBalance ? '<p>Opening includes ' + fmtMoney(s.unitemizedBalance) + ' without matching historical entries.</p>' : '') +
-        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Entry</th><th>Reference</th>' +
+        '<div class="table-wrap" tabindex="0" role="region" aria-label="Statement entries"><table class="data-table"><thead><tr><th>Date</th><th>Entry</th><th>Reference</th>' +
         '<th class="r">Change</th><th class="r">Balance</th></tr></thead><tbody>' +
         (rows.join('') || '<tr><td colspan="5">No entries in this period.</td></tr>') +
         '</tbody></table></div><p><strong>Closing balance ' + fmtMoney(s.closingBalance) + '</strong></p>' +
@@ -127,6 +127,6 @@ function showStatement(id) {
     });
   }
   form.onsubmit = event => { event.preventDefault(); refresh(); };
-  dialog.showModal();
+  openDialog(dialog, 'screen-title');
   refresh();
 }

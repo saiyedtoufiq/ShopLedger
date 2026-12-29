@@ -71,4 +71,12 @@ exports.allow = (...roles) => (req, res, next) => {
   if (!roles.includes(req.staff.role)) return res.status(403).json({ error: 'Insufficient staff permissions' });
   next();
 };
+
+router.get('/api/staff', exports.allow('admin'), async (req, res, next) => {
+  try {
+    const accounts = await staff.directory();
+    res.json({ accounts });
+  } catch (err) { next(err); }
+});
+
 exports.router = router;

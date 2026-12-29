@@ -12,14 +12,14 @@ function get(url, cb) {
   var x = new XMLHttpRequest();
   x.open('GET', url);
   if (session) x.setRequestHeader('X-Desk-User', session.name);
+  x.timeout = 15000;
   x.onload = function () {
     if (x.status === 401 && session) lockSession();
-    try {
-      cb(JSON.parse(x.responseText), x.status);
-    } catch (e) {
-      cb(null, x.status);
-    }
+    var parsed = null;
+    try { parsed = JSON.parse(x.responseText); } catch {}
+    cb(parsed, x.status);
   };
+  x.onerror = x.ontimeout = x.onabort = function () { cb(null, 0); };
   x.send();
 }
 
@@ -55,10 +55,50 @@ function fmtMoney(n) {
   return '₹' + val.toFixed(2);
 }
 
+function showState(id, text, state = '') {
+  const element = document.getElementById(id);
+  element.dataset.state = state;
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function updateTable(id, html) {
+  const body = document.querySelector('#' + id + ' tbody');
+  const trigger = document.activeElement;
+  const row = body.contains(trigger) && trigger.closest('tr');
+  const identity = row && row.dataset.row;
+  const controlKey = item => item.id || item.getAttribute('onclick') || item.getAttribute('href');
+  const action = identity && controlKey(trigger);
+  body.innerHTML = html;
+  if (!action) return;
+  const replacement = Array.from(body.rows).find(item => item.dataset.row === identity);
+  const controls = Array.from(replacement?.querySelectorAll('button:enabled, input:enabled, a[href]') || []);
+  const control = controls.find(item => controlKey(item) === action);
+  (control || controls[0] || body.closest('.table-wrap')).focus({ preventScroll: true });
+}
+
+function openDialog(dialog, fallback) {
+  const trigger = document.activeElement;
+  const action = trigger.getAttribute('onclick');
+  dialog.addEventListener('close', () => {
+    if (!session) return;
+    if (trigger.isConnected && trigger !== document.body && trigger.getClientRects().length && !trigger.disabled) {
+      trigger.focus();
+      return;
+    }
+    const replacement = action && Array.from(document.querySelectorAll('button[onclick]'))
+      .find(button => button.getAttribute('onclick') === action && button.getClientRects().length && !button.disabled);
+    (replacement || document.getElementById(fallback))?.focus();
+  }, { once: true });
+  dialog.showModal();
+}
+
 var expiryTimer;
 function loadDashboardSummary() {
   get('/api/reports/dashboard', function (data) {
-    if (!data || !data.summary) return;
+    if (!data || !data.summary) {
+      document.getElementById('recon-alert-text').textContent = 'Unable to load shop summary';
+      return;
+    }
     var s = data.summary;
     document.getElementById('pending-option').textContent = 'Pending (hold for ' + s.pendingHours + ' h)';
     window.clearTimeout(expiryTimer);
@@ -94,12 +134,12 @@ function loadDashboardSummary() {
 
     if (s.reconciliationMismatchCount > 0) {
       alertBtn.className = 'alert-chip';
-      alertText.textContent = s.reconciliationMismatchCount + ' Invoice GST Mismatches (Δ ' + fmtMoney(s.reconciliationTotalDelta) + ')';
+      alertText.textContent = s.reconciliationMismatchCount + ' GST mismatches (Δ ' + fmtMoney(s.reconciliationTotalDelta) + ')';
       badgeAudit.className = 'tab-badge warn';
       badgeAudit.textContent = s.reconciliationMismatchCount;
     } else {
       alertBtn.className = 'alert-chip ok';
-      alertText.textContent = 'Invoices & Ledger Balanced';
+      alertText.textContent = 'GST reconciled';
       badgeAudit.className = 'tab-badge ok';
       badgeAudit.textContent = 'OK';
     }
@@ -136,12 +176,12 @@ function renderCatalogTable() {
     var curQty = cartQuantities[p.id] || 0;
     var disabled = pendingCheckout || !sellable ? ' disabled' : '';
 
-    html += '<tr>' +
-      '<td><div><span class="sku-code">' + orderText(p.sku) + '</span><span class="prod-name">' + orderText(p.name) + '</span></div>' +
-      '<div class="prod-cat">' + orderText(p.category) + ' · per ' + orderText(p.unit || 'unit') + '</div></td>' +
-      '<td><span class="hsn-badge">HSN ' + orderText(p.hsn) + '</span><span class="gst-badge">' + orderText(p.gstPercent) + '% GST</span></td>' +
-      '<td class="r"><strong>' + fmtMoney(p.price) + '</strong></td>' +
-      '<td class="r"><span id="stock-' + Number(p.id) + '">' + stockBadge(sellable, curQty, p.reorderLevel) + '</span>' + reservedNote + '</td>' +
+    html += '<tr data-row="' + Number(p.id) + '">' +
+      '<td><span class="sku-code">' + orderText(p.sku) + '</span><span class="prod-name">' + orderText(p.name) + '</span>' +
+      '<div class="prod-cat">' + orderText(p.category) + ' · per ' + orderText(p.unit || 'unit') + '</div>' +
+      '<div class="prod-cat">HSN ' + orderText(p.hsn) + ' · ' + orderText(p.gstPercent) + '% GST</div></td>' +
+      '<td class="r"><strong>' + fmtMoney(p.price) + '</strong><div id="stock-' + Number(p.id) +
+      '">' + stockBadge(sellable, curQty, p.reorderLevel) + '</div>' + reservedNote + '</td>' +
       '<td class="c">' +
       '<div class="qty-stepper">' +
       '<button type="button" class="qty-btn" aria-label="Decrease quantity for ' + orderText(p.name) + '"' + (pendingCheckout || !curQty ? ' disabled' : '') + ' onclick="stepQty(' + Number(p.id) + ', -1)">-</button>' +
@@ -153,14 +193,16 @@ function renderCatalogTable() {
   }
 
   if (!html) {
-    html = '<tr><td colspan="5" class="c" style="padding:24px;color:#64748b">No products match the current filter.</td></tr>';
+    html = '<tr><td colspan="3" class="empty-cell">No products match your search.</td></tr>';
   }
 
-  document.querySelector('#products tbody').innerHTML = html;
+  updateTable('products', html);
 }
 
 window.stepQty = function (productId, delta) {
+  const button = document.activeElement;
   window.onQtyInput(productId, (cartQuantities[productId] || 0) + delta);
+  if (button.classList.contains('qty-btn') && button.disabled) document.getElementById('qty-' + productId)?.focus();
 };
 
 window.onQtyInput = function (productId, rawVal) {
@@ -207,12 +249,15 @@ function updateCartPreview() {
   var lines = items.map(function (item) { return { id: item.id, qty: item.qty }; });
   var countEl = document.getElementById('cart-count');
   var listEl = document.getElementById('cart-items-list');
+  const removingItem = listEl.contains(document.activeElement);
   var feedbackEl = document.getElementById('coupon-feedback');
   var couponCode = document.getElementById('coupon').value;
   var retryButton = document.getElementById('retry-preview');
   retryButton.hidden = true;
   feedbackEl.className = 'field-hint';
-  feedbackEl.textContent = '';
+  feedbackEl.textContent = items.length ? 'Calculating totals…' : '';
+  const coupon = document.getElementById('coupon');
+  coupon.removeAttribute('aria-invalid');
 
   var totalUnits = 0;
   for (var i = 0; i < items.length; i++) {
@@ -225,11 +270,12 @@ function updateCartPreview() {
   document.getElementById('preview-tax').textContent = items.length ? '—' : '₹0.00';
   document.getElementById('preview-cgst').textContent = items.length ? '—' : '₹0.00';
   document.getElementById('preview-sgst').textContent = items.length ? '—' : '₹0.00';
-  document.getElementById('preview-total').textContent = items.length ? '—' : '₹0.00';
+  setCartTotal(items.length ? '—' : '₹0.00');
 
   if (!items.length) {
     listEl.className = 'cart-items-empty';
-    listEl.innerHTML = 'No items selected yet. Adjust quantities in the catalog table.';
+    listEl.textContent = 'Your cart is empty.';
+    if (document.activeElement === document.body && removingItem) document.getElementById('checkout-title').focus();
     return;
   }
 
@@ -252,7 +298,7 @@ function updateCartPreview() {
     document.getElementById('preview-tax').textContent = fmtMoney(t.tax);
     document.getElementById('preview-cgst').textContent = fmtMoney(t.cgst);
     document.getElementById('preview-sgst').textContent = fmtMoney(t.sgst);
-    document.getElementById('preview-total').textContent = fmtMoney(t.total);
+    setCartTotal(fmtMoney(t.total));
 
     if (couponCode && res.couponStatus) {
       if (res.couponStatus.valid) {
@@ -261,6 +307,7 @@ function updateCartPreview() {
       } else {
         feedbackEl.className = 'field-hint err';
         feedbackEl.textContent = res.couponStatus.error;
+        coupon.setAttribute('aria-invalid', 'true');
       }
     } else {
       feedbackEl.textContent = '';
@@ -268,22 +315,38 @@ function updateCartPreview() {
   });
 }
 
+function setCartTotal(value) {
+  document.getElementById('preview-total').textContent = value;
+  document.getElementById('shortcut-total').textContent = value;
+}
+
 function renderCartItems(listEl, items, lines) {
+  const focused = document.activeElement.closest('.remove-item')?.id;
   listEl.innerHTML = items.map(function (item, index) {
     var gross = lines ? fmtMoney(lines[index].gross) : '—';
     return '<div class="cart-mini-item">' +
       '<div><span>' + orderText(item.name) + ' &times; ' + orderText(item.qty) + '</span>' +
       '<div class="prod-cat">' + (item.sellable - item.qty) + ' left after cart</div></div>' +
       '<div class="r"><strong>' + gross + '</strong>' +
-      '<button type="button" class="remove-item"' + (pendingCheckout ? ' disabled' : '') +
+      '<button type="button" id="remove-' + Number(item.id) + '" aria-label="Remove ' + orderText(item.name) + '" class="remove-item"' + (pendingCheckout ? ' disabled' : '') +
       ' onclick="onQtyInput(' + Number(item.id) + ', 0)">Remove</button></div></div>';
   }).join('');
+  if (focused) (document.getElementById(focused) || listEl.querySelector('.remove-item'))?.focus({ preventScroll: true });
 }
 
+let productRequest = 0;
 function loadProducts() {
+  const version = ++productRequest;
   var include = document.getElementById('include-archived').checked;
   get('/api/products' + (include ? '?archived=all' : ''), function (data) {
-    if (!Array.isArray(data) || !session) return;
+    if (version !== productRequest || !session) return;
+    if (!Array.isArray(data)) {
+      showState('catalog-state', 'Could not load products. Use Refresh to try again.', 'error');
+      showState('inventory-state', 'Could not load inventory. Use Refresh to try again.', 'error');
+      return;
+    }
+    showState('catalog-state', '');
+    showState('inventory-state', data.length ? '' : 'No products in inventory.');
     inventoryProducts = data;
     data = data.filter(p => !p.archived);
     var previous = getSelectedCartItems();
@@ -292,12 +355,16 @@ function loadProducts() {
     if (!categories.includes(activeCategory)) activeCategory = 'all';
     document.getElementById('pos-categories').innerHTML = ['all', ...categories].map((cat, index) =>
       '<button type="button" class="cat-pill' + (cat === activeCategory ? ' active' : '') +
-      '" data-index="' + index + '">' + (index ? orderText(cat) : 'All Items') + '</button>').join('');
+      '" aria-pressed="' + (cat === activeCategory) + '" data-index="' + index + '">' +
+      (index ? orderText(cat) : 'All products') + '</button>').join('');
     document.getElementById('pos-categories').onclick = function (event) {
       const button = event.target.closest('button');
       if (!button) return;
       activeCategory = categories[Number(button.dataset.index) - 1] || 'all';
-      for (const pill of this.children) pill.classList.toggle('active', pill === button);
+      for (const pill of this.children) {
+        pill.classList.toggle('active', pill === button);
+        pill.setAttribute('aria-pressed', pill === button);
+      }
       renderCatalogTable();
     };
     if (previous.length && !pendingCheckout) {
@@ -323,13 +390,18 @@ var customerLoadVersion = 0;
 function loadCustomersDropdown() {
   const version = ++customerLoadVersion;
   get('/api/customers', function (data) {
-    if (version !== customerLoadVersion || !session || !data || !data.customers) return;
+    if (version !== customerLoadVersion || !session) return;
+    if (!data?.customers) {
+      showState('customers-state', 'Could not load accounts. Use Refresh to try again.', 'error');
+      return;
+    }
+    showState('customers-state', data.customers.length ? '' : 'No customer accounts yet.');
     customersList = data.customers;
 
     var posSelect = document.getElementById('customer-select');
     var settleSelect = document.getElementById('settle-customer');
 
-    var posOpts = '<option value="">-- Walk-in / Custom Name --</option>';
+    var posOpts = '<option value="">Walk-in customer</option>';
     var settleOpts = '<option value="">Choose an account</option>';
 
     for (var i = 0; i < customersList.length; i++) {
@@ -375,10 +447,13 @@ function loadOrders() {
     '&from=' + encodeURIComponent(from) +
     '&to=' + encodeURIComponent(to);
 
+  showState('orders-state', 'Loading orders…');
   get('/api/orders' + qs, function (data) {
     if (version !== orderRequest) return;
     var error = document.getElementById('orders-filter-error');
     error.textContent = '';
+    showState('orders-state', '');
+    if (!session) return;
     if (!Array.isArray(data)) {
       error.textContent = (data && data.error) || 'Could not load orders.';
       document.querySelector('#orders tbody').innerHTML = '';
@@ -438,11 +513,11 @@ function loadOrders() {
         }
       }
 
-      html += '<tr>' +
+      html += '<tr data-row="' + Number(o.id) + '">' +
         '<td><strong>#' + Number(o.id) + '</strong></td>' +
         '<td>' + orderText(o.date) + '</td>' +
         '<td><strong>' + orderText(o.customer || 'Walk-in') + '</strong></td>' +
-        '<td style="max-width:260px;font-size:12px;color:#475569">' + orderText(itemSummary) + '</td>' +
+        '<td class="item-summary">' + orderText(itemSummary) + '</td>' +
         '<td><span class="sku-code">' + orderText((o.paymentMode || 'cash').toUpperCase()) + '</span></td>' +
         '<td>' + (o.coupon ? '<span class="gst-badge">' + orderText(o.coupon) + '</span>' : '<span style="color:#94a3b8">-</span>') + '</td>' +
         '<td class="r">' + fmtMoney(o.subtotal) + '</td>' +
@@ -450,18 +525,18 @@ function loadOrders() {
         '<td class="r">' + fmtMoney(o.tax) + '</td>' +
         '<td class="r"><strong>' + fmtMoney(o.total) + '</strong></td>' +
         '<td><span class="status-pill ' + orderText(st) + '">' + orderText(st) + '</span><div class="prod-cat">' + orderText(details) + '</div></td>' +
-        '<td class="r" style="white-space:nowrap">' +
+        '<td class="r"><div class="row-actions">' +
         '<a class="btn-link" href="/orders/' + Number(o.id) + '/invoice" target="_blank">Invoice &nearr;</a>' +
         actions +
-        '</td>' +
+        '</div></td>' +
         '</tr>';
     }
 
     if (!html) {
-      html = '<tr><td colspan="12" class="c" style="padding:24px;color:#64748b">No orders match the selected criteria.</td></tr>';
+      html = '<tr><td colspan="12" class="empty-cell">No orders match the selected criteria.</td></tr>';
     }
 
-    document.querySelector('#orders tbody').innerHTML = html;
+    updateTable('orders', html);
   });
 }
 
@@ -521,7 +596,7 @@ function renderKhataTable(customers, settlements) {
   for (var i = 0; i < customers.length; i++) {
     var c = customers[i];
     var balColor = c.balance > 0 ? '#b91c1c' : '#15803d';
-    html += '<tr>' +
+    html += '<tr data-row="' + Number(c.id) + '">' +
       '<td><strong>#' + Number(c.id) + ' · ' + orderText(c.name) + (c.archived ? ' [Archived]' : '') + '</strong><div class="prod-cat">' + orderText(c.phone || '') + '</div></td>' +
       '<td><span class="sku-code">' + orderText(c.type) + '</span>' +
       (c.gstin ? '<div class="prod-cat">' + orderText(c.gstin) + '</div>' : '') + '</td>' +
@@ -530,13 +605,13 @@ function renderKhataTable(customers, settlements) {
       '<td class="r">' + fmtMoney(c.totalBilled) + '</td>' +
       '<td class="r">' + fmtMoney(c.totalSettled) + '</td>' +
       '<td class="r"><strong style="color:' + balColor + '">' + fmtMoney(c.balance) + '</strong></td>' +
-      '<td class="r"><button class="btn btn-secondary btn-sm" onclick="showStatement(' + Number(c.id) + ')">Statement</button>' +
+      '<td class="r"><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="showStatement(' + Number(c.id) + ')">Statement</button>' +
       (c.balance > 0 ? '<button class="btn btn-ghost btn-sm" onclick="prefillSettlement(' + Number(c.id) + ')">Settle</button>' : '') +
       (!c.archived && session?.role !== 'cashier' ? '<button class="btn btn-ghost btn-sm" onclick="editCustomer(' + Number(c.id) + ')">Edit</button>' : '') +
-      '</td>' +
+      '</div></td>' +
       '</tr>';
   }
-  document.querySelector('#customers-table tbody').innerHTML = html;
+  updateTable('customers-table', html);
 
   var feedHtml = '';
   for (var j = 0; j < settlements.length; j++) {
@@ -567,7 +642,7 @@ function renderInventoryAuditTable() {
     var actions = '<button class="btn btn-secondary btn-sm" onclick="openCatalog(' + Number(p.id) + ', true)">Stock</button>';
     if (manage && !p.archived) actions += '<button class="btn btn-ghost btn-sm" onclick="openCatalog(' + Number(p.id) + ')">Edit</button>';
 
-    html += '<tr>' +
+    html += '<tr data-row="' + Number(p.id) + '">' +
       '<td><span class="sku-code">' + orderText(p.sku) + '</span></td>' +
       '<td><strong>' + orderText(p.name) + '</strong></td>' +
       '<td>' + orderText(p.category) + '</td>' +
@@ -577,22 +652,28 @@ function renderInventoryAuditTable() {
       '<td class="r">' + orderText(p.stock) + '</td>' +
       '<td class="r">' + orderText(p.reserved || 0) + '</td>' +
       '<td class="r"><strong>' + Number(sellable) + '</strong></td>' +
-      '<td>' + health + '</td><td>' + actions + '</td>' +
+      '<td>' + health + '</td><td class="r"><div class="row-actions">' + actions + '</div></td>' +
       '</tr>';
   }
-  document.querySelector('#inventory-audit-table tbody').innerHTML = html;
+  updateTable('inventory-audit-table', html);
 }
 
 function loadGstReconciliation() {
+  var pill = document.getElementById('recon-summary-pill');
+  pill.className = 'status-pill';
+  pill.textContent = 'Loading reconciliation…';
   get('/api/reports/gst-reconciliation', function (data) {
-    if (!data || !data.rows) return;
-    var pill = document.getElementById('recon-summary-pill');
+    if (!data?.rows) {
+      pill.className = 'status-pill cancelled';
+      pill.textContent = 'Could not load reconciliation';
+      return;
+    }
     if (data.mismatchCount > 0) {
       pill.className = 'status-pill cancelled';
       pill.textContent = data.mismatchCount + ' of ' + data.totalChecked + ' Orders Mismatched (Δ ' + fmtMoney(data.totalDelta) + ')';
     } else {
       pill.className = 'status-pill completed';
-      pill.textContent = 'All ' + data.totalChecked + ' Active Invoices Balanced';
+      pill.textContent = data.totalChecked ? data.totalChecked + ' invoices matched' : 'No invoices to reconcile';
     }
 
     var html = '';
@@ -632,8 +713,24 @@ function loadGstReconciliation() {
   });
 }
 
-function showTab(which) {
-  var tabs = ['new', 'orders', 'khata', 'audit', 'daily', 'activity'];
+if (window.matchMedia) {
+  const compact = window.matchMedia('(max-width: 48rem)');
+  const summary = document.getElementById('kpi-strip');
+  summary.open = !compact.matches;
+  compact.addEventListener('change', event => { summary.open = !event.matches; });
+}
+
+const sectionTitles = {
+  new: 'New sale', orders: 'Order history', khata: 'Customer khata', audit: 'Inventory and GST',
+  daily: 'Daily closing', activity: 'Staff activity', staff: 'Staff'
+};
+
+function showTab(which, moveFocus = true) {
+  if (!sectionTitles[which] || (which === 'staff' && session?.role !== 'admin')) return;
+  const heading = document.getElementById('screen-title');
+  heading.textContent = sectionTitles[which];
+  document.getElementById('kpi-strip').hidden = which !== 'new';
+  var tabs = Object.keys(sectionTitles);
   for (var i = 0; i < tabs.length; i++) {
     var t = tabs[i];
     document.getElementById('view-' + t).style.display = (t === which) ? '' : 'none';
@@ -645,6 +742,7 @@ function showTab(which) {
     loadDashboardSummary();
   }
   if (which === 'activity') loadActivity();
+  if (which === 'staff') loadStaff();
   if (which === 'daily') loadDaily();
   if (which === 'new') loadProducts();
   if (which === 'khata') loadCustomersDropdown();
@@ -652,6 +750,7 @@ function showTab(which) {
     loadGstReconciliation();
     loadProducts();
   }
+  if (moveFocus) heading.focus();
 }
 
 // Event bindings
@@ -660,6 +759,39 @@ document.getElementById('tab-orders').onclick = function () { showTab('orders');
 document.getElementById('tab-khata').onclick = function () { showTab('khata'); return false; };
 document.getElementById('tab-audit').onclick = function () { showTab('audit'); return false; };
 document.getElementById('recon-alert-btn').onclick = function () { showTab('audit'); };
+document.getElementById('tab-staff').onclick = function () { showTab('staff'); return false; };
+document.getElementById('staff-refresh').onclick = loadStaff;
+document.getElementById('products-refresh').onclick = loadProducts;
+document.getElementById('customers-refresh').onclick = loadCustomersDropdown;
+document.getElementById('audit-refresh').onclick = () => { loadProducts(); loadGstReconciliation(); };
+document.querySelector('.cart-shortcut a').onclick = event => {
+  event.preventDefault();
+  document.getElementById('checkout-title').focus();
+};
+
+function loadStaff() {
+  const account = session;
+  const button = document.getElementById('staff-refresh');
+  if (account?.role !== 'admin' || button.hasAttribute('aria-busy')) return;
+  const body = document.querySelector('#staff-table tbody');
+  button.setAttribute('aria-busy', 'true');
+  showState('staff-state', 'Loading staff accounts…');
+  get('/api/staff', (data, status) => {
+    button.removeAttribute('aria-busy');
+    if (session !== account) return;
+    if (status !== 200 || !Array.isArray(data?.accounts)) {
+      showState('staff-state', 'Could not load staff accounts. Use Refresh to try again.', 'error');
+      return;
+    }
+    showState('staff-state', data.accounts.length ? '' : 'No staff accounts.');
+    body.replaceChildren();
+    for (const user of data.accounts) {
+      const row = body.insertRow();
+      row.insertCell().textContent = user.name;
+      row.insertCell().textContent = user.role;
+    }
+  });
+}
 
 document.getElementById('pos-search').oninput = function () {
   renderCatalogTable();
@@ -717,7 +849,7 @@ function renderCheckoutControls() {
   button.disabled = checkoutInFlight;
   button.textContent = checkoutInFlight ? 'Saving Order…' :
     locked ? 'Retry Checkout' : qr ? 'Show UPI QR' :
-    document.getElementById('order-status').value === 'pending' ? 'Reserve Stock' : 'Place Order & Commit Stock';
+    document.getElementById('order-status').value === 'pending' ? 'Reserve Stock' : 'Place order';
   renderCatalogTable();
 }
 
@@ -762,7 +894,7 @@ document.getElementById('place').onclick = function () {
       msg.className = 'ok';
       if (res.upi) {
         msg.textContent = 'Order #' + Number(res.id) + ' · Reopen UPI status in Order History.';
-        openUpi(res.id);
+        openUpi(res.id, res.total);
       } else if (res.status === 'pending') {
         msg.textContent = 'Order #' + Number(res.id) + ' reserved until ' + orderTime(res.expiresAt) +
           '. Complete or cancel it in Order History.';
@@ -782,6 +914,7 @@ document.getElementById('place').onclick = function () {
       msg.textContent = 'Could not confirm whether the order was saved. Use Retry Checkout to check the same order.';
     }
     renderCheckoutControls();
+    if (document.activeElement === document.body && msg.getClientRects().length) msg.focus();
   }, pendingCheckout.key);
 };
 
@@ -805,7 +938,9 @@ function lockSession() {
   for (const id of ['catalog-dialog', 'account-dialog', 'statement-dialog']) document.getElementById(id).close?.();
   session = null;
   document.body.className = 'locked';
+  document.querySelector('#staff-table tbody').replaceChildren();
   document.getElementById('signin-error').textContent = 'Session ended. Sign in again.';
+  document.getElementById('staff-name').focus();
 }
 
 function startSession(account) {
@@ -814,11 +949,12 @@ function startSession(account) {
   previousName = account.name;
   session = account;
   document.getElementById('tab-activity').style.display = account.role === 'cashier' ? 'none' : '';
-  if (document.getElementById('view-activity').style.display === '') {
-    showTab(account.role === 'cashier' ? 'new' : 'activity');
-  }
-  if (typeof resumeUpi === 'function') resumeUpi();
+  document.getElementById('tab-staff').hidden = account.role !== 'admin';
   document.body.className = '';
+  if ((account.role === 'cashier' && document.getElementById('view-activity').style.display === '') ||
+      (account.role !== 'admin' && document.getElementById('view-staff').style.display === '')) showTab('new', false);
+  document.getElementById('screen-title').focus({ preventScroll: true });
+  if (typeof resumeUpi === 'function') resumeUpi();
   document.getElementById('account').textContent = account.name + ' / ' + account.role + (account.sandbox ? ' / TEST' : '');
   window.clearTimeout(expiryLock);
   expiryLock = window.setTimeout(lockSession, Math.max(0, account.expiresAt - Date.now()));

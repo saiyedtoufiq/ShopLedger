@@ -116,14 +116,18 @@ test('POS refresh restores the QR and reconnects without retrying checkout', () 
   const calls = [];
   let timer;
   function reload() {
+    const element = id => elements[id] ??= {
+      style: { display: 'none' }, showModal() { this.open = true; },
+      querySelector: () => ({}), getAttribute: () => null
+    };
     const context = {
-      document: { getElementById: id => elements[id] ??= { style: { display: 'none' },
-        showModal() { this.open = true; } } },
+      document: { getElementById: element, activeElement: { getAttribute: () => null } },
+      showState: (id, text) => { element(id).textContent = text; },
       session: { name: 'Till' }, sessionStorage: {
         getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)
       },
       post: (url, body, cb) => calls.push({ url, body, cb }),
-      setTimeout: fn => { timer = fn; }, clearTimeout() {},
+      setTimeout: fn => { timer = fn; }, clearTimeout() {}, setInterval() {}, clearInterval() {},
       orderTime: String, fmtMoney: String, loadProducts() {}, loadDashboardSummary() {}
     };
     require('node:vm').runInNewContext(source, context);
@@ -133,6 +137,10 @@ test('POS refresh restores the QR and reconnects without retrying checkout', () 
   const attempt = { status: 'waiting', image: 'https://example.org/code', expiresAt: new Date(Date.now()+60000) };
   calls.shift().cb(200, { status: 'pending', total: 25, upi: [attempt] });
   assert.equal(elements['upi-image'].hidden, false);
+  assert.equal(elements['upi-amount'].textContent, '25');
+  assert.match(elements['upi-expiry'].textContent, /Time left (?:1:00|0:59)/);
+  assert.equal(elements['upi-alternative'].hidden, false);
+  elements['upi-dialog'].open = false;
   reload().resumeUpi();
   calls.shift().cb(0, null);
   assert.equal(elements['upi-image'].hidden, true);

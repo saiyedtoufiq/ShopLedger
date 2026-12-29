@@ -7,11 +7,13 @@ const { webcrypto } = require('node:crypto');
 
 test('POS ignores stale previews and retries the same bill after a lost response', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  const elements = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, { value: '', style: {} }]));
-  const catalog = {};
-  const register = {};
+  const elements = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, { value: '', style: {}, dataset: {}, focus() {},
+    removeAttribute() {}, setAttribute() {} }]));
+  const catalog = { contains: () => false };
+  const register = { contains: () => false };
   const requests = [];
   const element = id => elements.get(id);
+  element('cart-items-list').contains = () => false;
 
   class Request {
     headers = {};
@@ -41,8 +43,9 @@ test('POS ignores stale previews and retries the same bill after a lost response
     window: { crypto: webcrypto, clearTimeout() {}, setTimeout() {} },
     document: {
       body: {},
+      activeElement: { closest: () => null, classList: { contains: () => false } },
       getElementById: element,
-      querySelector: selector => selector === '#products tbody' ? catalog : selector === '#orders tbody' ? register : {},
+      querySelector: selector => selector === '#products tbody' ? catalog : selector === '#orders tbody' ? register : { contains: () => false },
       querySelectorAll: () => []
     },
     XMLHttpRequest: Request
@@ -111,6 +114,7 @@ test('POS ignores stale previews and retries the same bill after a lost response
   });
   stalePreview.respond(200, { totals: { total: 10.5 } });
   assert.equal(element('preview-total').textContent, '₹21.00');
+  assert.equal(element('shortcut-total').textContent, '₹21.00');
   assert.equal(element('preview-cgst').textContent, '₹0.51');
   assert.equal(element('preview-sgst').textContent, '₹0.50');
   assert.match(element('cart-items-list').innerHTML, /4 left after cart/);
@@ -148,7 +152,7 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(retry.body, firstSubmit.body);
   retry.respond(201, { id: 1001, total: 21 });
   assert.match(element('msg').innerHTML, /Order #1001 placed/);
-  assert.match(element('cart-items-list').innerHTML, /No items selected/);
+  assert.equal(element('cart-items-list').textContent, 'Your cart is empty.');
   assert.equal(element('coupon').disabled, false);
 
   context.window.stepQty(1, 1);
@@ -231,6 +235,7 @@ test('activity uses text cells, retains filters across pages and ignores stale r
     FormData: class { constructor() { return [['record', 'Order #42']]; } },
     document: { getElementById: id => elements[id] },
     orderTime: value => value,
+    showState: (id, text) => { elements[id].textContent = text; },
     get: (url, respond) => calls.push({ url, respond })
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/activity.js'), 'utf8'), context);

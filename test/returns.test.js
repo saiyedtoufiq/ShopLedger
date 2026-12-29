@@ -141,7 +141,7 @@ test('partial returns, credits and provider retries', async t => {
 
 test('return dialog previews mixed conditions and posts the reviewed amount', () => {
   const elements = {};
-  const button = {};
+  const button = { focus() {} };
   const fields = [{ valueAsNumber: 1 }, { valueAsNumber: 1 }];
   const element = () => ({
     dataset: {}, style: {}, showModal() { this.open = true; },
@@ -154,6 +154,8 @@ test('return dialog previews mixed conditions and posts the reviewed amount', ()
     session: { role: 'manager' },
     document: { getElementById: id => elements[id] ??= element(), createElement: element },
     get: (_, cb) => cb(sale), post: (url, body, cb, key) => requests.push({ url, body, cb, key }),
+    openDialog: dialog => dialog.showModal(),
+    showState: (id, text) => { (elements[id] ??= element()).textContent = text; },
     requestKey: () => 'example', window: { confirm: () => true }, fmtMoney: String,
     loadOrders() {}, loadProducts() {}, loadCustomersDropdown() {}, loadDashboardSummary() {}
   };

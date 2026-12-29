@@ -13,13 +13,13 @@ function loadActivity(page = 1, refresh = true) {
   const message = document.getElementById('activity-message');
   rows.replaceChildren();
   activityPrev.disabled = activityNext.disabled = true;
-  message.textContent = 'Loading activity…';
+  showState('activity-message', 'Loading activity…');
   if (refresh) activityQuery = new URLSearchParams(new FormData(activityForm));
   activityQuery.set('page', page);
   get('/api/activity?' + activityQuery, (result, status) => {
     if (version !== activityRequest || !session || session.role === 'cashier') return;
     if (status !== 200 || !result) {
-      message.textContent = result?.error || 'Unable to load activity.';
+      showState('activity-message', result?.error || 'Unable to load activity.', 'error');
       return;
     }
     for (const entry of result.entries) {

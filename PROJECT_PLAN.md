@@ -131,15 +131,15 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
 ## Design and accessibility
 
 - [ ] **Module 11. App-wide design and accessibility**
-  - [ ] **Visual design and shared components**
-    - [ ] Define a modern visual system with readable typography, consistent spacing, a restrained color palette, and aligned currency and quantity columns.
-    - [ ] Build shared styles for navigation, buttons, forms, filters, tables, dialogs, and payment status labels. Apply consistent loading, empty, error, and success states.
-    - [ ] Simplify screen titles and navigation labels, make the active section easy to identify, and keep primary actions prominent.
-  - [ ] **Responsive screens and print**
-    - [ ] Redesign the POS around product search, the cart, and checkout. Use a side-by-side layout on wide screens and a single-column flow on narrow screens with the total and checkout action easy to reach.
-    - [ ] Apply the shared layouts to Order History, Customer Khata, Inventory and GST Audit, and new screens such as returns and staff management. Keep filters, table headings, and row actions usable on narrow screens.
-    - [ ] Design the UPI payment view around the QR code, payable amount, time remaining, and clear text status. Keep retry and alternative payment actions easy to find.
-    - [ ] Create a print layout for invoices and khata statements. Check page breaks, column widths, and legibility in grayscale.
+  - [x] **Visual design and shared components**
+    - [x] Define a modern visual system with readable typography, consistent spacing, a restrained color palette, and aligned currency and quantity columns.
+    - [x] Build shared styles for navigation, buttons, forms, filters, tables, dialogs, and payment status labels. Apply consistent loading, empty, error, and success states.
+    - [x] Simplify screen titles and navigation labels, make the active section easy to identify, and keep primary actions prominent.
+  - [x] **Responsive screens and print**
+    - [x] Redesign the POS around product search, the cart, and checkout. Use a side-by-side layout on wide screens and a single-column flow on narrow screens with the total and checkout action easy to reach.
+    - [x] Apply the shared layouts to Order History, Customer Khata, Inventory and GST Audit, and new screens such as returns and staff management. Keep filters, table headings, and row actions usable on narrow screens.
+    - [x] Design the UPI payment view around the QR code, payable amount, time remaining, and clear text status. Keep retry and alternative payment actions easy to find.
+    - [x] Create a print layout for invoices and khata statements. Check page breaks, column widths, and legibility in grayscale.
   - [ ] **Accessible interaction**
     - [ ] Use semantic headings and landmarks, native controls, visible field labels, and clear table headers. Provide a skip link to the main content.
     - [ ] Support keyboard operation for navigation, forms, tables, and dialogs. Keep focus visible and clear of sticky elements, and return it to the triggering control when a dialog closes.

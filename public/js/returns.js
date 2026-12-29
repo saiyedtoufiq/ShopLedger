@@ -4,7 +4,6 @@ function openReturns(id) {
   const element = name => document.getElementById('return-' + name);
   const dialog = element('dialog');
   const form = element('form');
-  const note = element('note');
   const root = '/api/orders/' + id;
   const user = session;
   const current = () => session === user && dialog.open && dialog.dataset.order === String(id);
@@ -13,8 +12,8 @@ function openReturns(id) {
   form.reset();
   form.style.display = 'none';
   element('history').replaceChildren();
-  note.textContent = 'Loading invoice…';
-  dialog.showModal();
+  showState('return-note', 'Loading invoice…');
+  openDialog(dialog, 'screen-title');
 
   function refresh() {
     loadOrders();
@@ -26,7 +25,6 @@ function openReturns(id) {
   function history(entry) {
     const refund = entry.refund;
     const row = document.createElement('section');
-    row.style.marginTop = '16px';
     row.textContent = 'R' + entry.id + ' · ' + fmtMoney(refund.amount) + ' · ' + entry.mode + ' ' +
       refund.status + ' · ' + entry.staff + ' · ' + entry.reason + ' ' + (refund.reference || '');
     element('history').append(row);
@@ -51,7 +49,7 @@ function openReturns(id) {
           refresh();
           if (!current()) return;
           if (status !== 200) {
-            note.textContent = data?.error || 'Check refund status before retrying.';
+            showState('return-note', data?.error || 'Check refund status before retrying.', 'error');
             control.disabled = false;
             return;
           }
@@ -75,7 +73,7 @@ function openReturns(id) {
   function render(order) {
     if (!current()) return;
     if (!order?.items) {
-      note.textContent = 'Unable to load invoice. Reopen Returns to try again.';
+      showState('return-note', 'Unable to load invoice. Reopen Returns to try again.', 'error');
       return;
     }
     const prior = order.returns || [];
@@ -89,7 +87,6 @@ function openReturns(id) {
       for (const r of prior) for (const l of r.lines) if (l.line === line) left -= l.qty;
       if (!left) return;
       const group = document.createElement('fieldset');
-      group.style.cssText = 'border:0;padding:8px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px';
       const title = document.createElement('legend');
       title.textContent = item.name + ' · ' + left + ' of ' + item.qty + ' available';
       group.innerHTML = ['Resellable', 'Damaged'].map(label =>
@@ -99,7 +96,7 @@ function openReturns(id) {
       group.querySelectorAll('input').forEach((input, i) => controls.push({ input, line, resellable: i === 0 }));
     });
     form.style.display = controls.length ? 'grid' : 'none';
-    note.textContent = controls.length ? '' : 'All items returned.';
+    showState('return-note', controls.length ? '' : 'All items returned.');
     form.reset();
     const submit = form.querySelector('button');
     submit.disabled = false;
@@ -113,7 +110,7 @@ function openReturns(id) {
         if (!current()) return;
         submit.disabled = false;
         if (status !== 200) {
-          note.textContent = result?.error || 'Preview failed';
+          showState('return-note', result?.error || 'Preview failed', 'error');
           return;
         }
         const action = { cash: 'Record cash paid', khata: 'Credit khata', upi: 'Queue UPI refund' }[result.mode];
@@ -127,13 +124,14 @@ function openReturns(id) {
           refresh();
           if (!current()) return;
           if (code !== 200) {
-            note.textContent = saved?.error || 'Reopen Returns and check history before retrying.';
+            showState('return-note', saved?.error || 'Reopen Returns and check history before retrying.', 'error');
             submit.disabled = code >= 500 || !code;
             return;
           }
           (order.returns ||= []).push(saved);
           render(order);
-          note.textContent = 'Saved R' + saved.id + ' · ' + action + ' · ' + fmtMoney(saved.amountPaise / 100);
+          showState('return-note', 'Saved R' + saved.id + ' · ' + action + ' · ' + fmtMoney(saved.amountPaise / 100), 'success');
+          dialog.querySelector('button').focus();
         }, requestKey());
       });
     };

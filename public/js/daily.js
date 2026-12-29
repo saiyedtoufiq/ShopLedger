@@ -19,20 +19,26 @@ const loadDaily = (() => {
   const url = '/api/reports/daily';
   const from = el('from'), to = el('to'), count = el('count');
   let version = 0;
-  function table(id, headings, rows) {
+  function table(id, headings, rows, numeric = []) {
     const grid = document.createElement('table');
     grid.className = 'data-table';
     const head = grid.createTHead().insertRow();
-    for (const text of headings) {
+    for (const [index, text] of headings.entries()) {
       const th = document.createElement('th');
       th.textContent = text;
+      th.scope = 'col';
+      if (numeric.includes(index)) th.className = 'r';
       head.append(th);
     }
     const body = grid.createTBody();
     for (const values of rows) {
       const row = body.insertRow();
       if (id === 'matches' && values[0] !== 'Matched') row.className = 'exception';
-      for (const value of values) row.insertCell().textContent = value;
+      for (const [index, value] of values.entries()) {
+        const cell = row.insertCell();
+        cell.textContent = value;
+        if (numeric.includes(index)) cell.className = 'r';
+      }
     }
     el(id).replaceChildren(grid);
   }
@@ -46,17 +52,17 @@ const loadDaily = (() => {
     const totals = Object.entries(data.totals);
     const summary = totals.map(([mode, t]) => [mode.toUpperCase(), ...fields.map(k => money(t[k]))]);
     summary.push(['Total', ...fields.map(k => money(totals.reduce((n, [, t]) => n + t[k], 0)))]);
-    table('totals', ['Mode', 'Completed sales', 'Khata receipts', 'Refunds', 'Pending payments', 'Open refunds'], summary);
+    table('totals', ['Mode', 'Completed sales', 'Khata receipts', 'Refunds', 'Pending payments', 'Open refunds'], summary, [1, 2, 3, 4, 5]);
     table('entries', ['Date', 'Source', 'Mode', 'Activity', 'Amount', 'Reference', 'Status'],
       data.entries.map(e => [e.date, e.source, e.mode, e.type, money(e.amountPaise),
-        [e.reference, e.alternate].filter(Boolean).join(' / '), e.status]));
+        [e.reference, e.alternate].filter(Boolean).join(' / '), e.status]), [4]);
     el('expected').textContent = 'Expected cash · ' + money(data.expectedPaise);
     el('close').hidden = data.from !== data.to;
     el('feedback').textContent = el('close').hidden ? 'Select one day to record a count.' :
       data.closings.length ? 'Previous counts are retained.' : 'No count recorded yet.';
     table('history', ['Day', 'Recorded (IST)', 'Staff', 'Expected', 'Counted', 'Difference'],
       data.closings.reverse().map(c => [c.date, orderTime(c.at), c.actor, money(c.expectedPaise),
-        money(c.countedPaise), money(c.differencePaise)]));
+        money(c.countedPaise), money(c.differencePaise)]), [3, 4, 5]);
     count.value = '';
     let key;
     count.oninput = () => {
@@ -121,11 +127,11 @@ const loadDaily = (() => {
   function load() {
     const ticket = ++version;
     el('results').hidden = true;
-    el('message').textContent = 'Loading…';
+    showState('daily-message', 'Loading…');
     const query = from.value ? '?from=' + from.value + '&to=' + to.value : '';
     get(url + query, (data, status) => {
       if (ticket !== version) return;
-      if (status !== 200 || !data) el('message').textContent = data?.error || 'Unable to load daily report.';
+      if (status !== 200 || !data) showState('daily-message', data?.error || 'Unable to load daily report.', 'error');
       else render(data, ticket);
     });
   }

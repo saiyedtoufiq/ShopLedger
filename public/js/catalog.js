@@ -15,7 +15,7 @@ function openCatalog(id, stock) {
   title.textContent = product ? product.sku + ' · ' + product.name : 'New product';
   form.replaceChildren();
   balance.textContent = history.textContent = error.textContent = '';
-  dialog.showModal();
+  openDialog(dialog, 'screen-title');
 
   function save(path, data) {
     if (form.dataset.busy) return;

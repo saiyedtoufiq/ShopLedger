@@ -120,6 +120,7 @@ test('daily tab previews cash difference and imports a statement without losing 
   for (const [, id] of html.matchAll(/id="([^"]+)"/g)) elements[id] = createElement();
   const context = {
     document: { getElementById: id => elements[id], createElement },
+    showState: (id, text) => { elements[id].textContent = text; },
     fmtMoney: v => v.toFixed(2), requestKey: () => 'count_1',
     get: (url, cb) => calls.push({ url, cb }),
     post: (url, body, cb, key) => calls.push({ url, body, cb, key })
