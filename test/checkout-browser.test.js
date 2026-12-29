@@ -7,7 +7,7 @@ const { webcrypto } = require('node:crypto');
 
 test('POS ignores stale previews and retries the same bill after a lost response', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  const elements = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, { value: '', style: {}, dataset: {}, focus() {},
+  const elements = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, { id, value: '', style: {}, dataset: {}, focus() {},
     removeAttribute(name) { delete this[name]; }, setAttribute(name, value) { this[name] = value; },
     getAttribute(name) { return this[name] || null; }, classList: { toggle() {} },
     contains() { return false; }, addEventListener() {}, showModal() {}, close() {}, setCustomValidity() {} }]));
@@ -137,6 +137,10 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(element('retry-preview').hidden, true);
 
   const place = element('place');
+  submit('products-form');
+  assert.equal(element('customer-form').hidden, false);
+  submit('customer-form');
+  assert.equal(element('payment-step').hidden, false);
   submit('checkout-form');
   const firstSubmit = requests.at(-1);
   assert.equal(place['aria-disabled'], 'true');
@@ -156,9 +160,10 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(retry.headers['Idempotency-Key'], firstSubmit.headers['Idempotency-Key']);
   assert.equal(retry.body, firstSubmit.body);
   retry.respond(201, { id: 1001, total: 21 });
-  assert.match(element('msg').innerHTML, /Order #1001 placed/);
+  assert.match(element('msg').innerHTML, /Order #1001 completed/);
   assert.equal(element('cart-items-list').textContent, 'Your cart is empty.');
   assert.equal(element('coupon').disabled, false);
+  element('next-sale').onclick();
 
   context.window.stepQty(1, 1);
   const previewBeforeClear = requests.at(-1);
@@ -181,6 +186,9 @@ test('POS ignores stale previews and retries the same bill after a lost response
   assert.equal(element('preview-total').textContent, '₹0.00');
 
   context.window.stepQty(1, 1);
+  requests.at(-1).respond(200, { totals: { total: 10.5 } });
+  submit('products-form');
+  submit('customer-form');
   submit('checkout-form');
   const rejected = requests.at(-1);
   rejected.respond(400, { error: 'Select a registered customer account' });

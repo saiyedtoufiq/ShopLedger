@@ -474,3 +474,64 @@ dialog form label > :is(input:not([type=checkbox]), select) { display: block; ma
 .manager-options input { flex: none; }
 #staff-create-form { align-items: start; }
 #staff-create-form > .dialog-actions { grid-column: 1 / -1; }
+
+.checkout-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .35rem;
+  padding: .35rem;
+  margin: 0 0 var(--gap);
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.checkout-steps li {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .4rem clamp(.18rem, 1.2vw, .8rem);
+  color: var(--muted);
+  font-size: clamp(.75rem, 2.3vw, .94rem);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.checkout-steps li span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.55rem;
+  height: 1.55rem;
+  border-radius: 50%;
+  background: var(--wash);
+}
+.checkout-steps [aria-current="step"] { background: var(--mint); color: var(--accent-dark); border-radius: .5rem; }
+.checkout-steps [aria-current="step"] span { background: var(--accent); color: white; }
+.stage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .65rem;
+  padding: var(--pad);
+  border-top: 1px solid var(--line);
+}
+.stage-footer .state:not(:empty) { flex: 1 1 100%; }
+.payment-due { display: grid; margin-bottom: 1rem; color: var(--muted); }
+.payment-due strong { color: var(--ink); font-size: 2rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.checkout-message:not(:empty) { margin: 0 var(--pad) var(--pad); padding: .65rem .8rem; border-radius: .5rem; }
+.sale-finished .pos-layout { grid-template-columns: minmax(0, 1fr); }
+.sale-result-actions { margin-top: .8rem; }
+@media (max-width: 32rem) {
+  .checkout-steps li { flex-wrap: wrap; }
+  .stage-footer > button { flex: 1 1 9rem; }
+}
+.pos-catalog { max-height: clamp(14rem, 50dvh, 34rem); }
+.pos-catalog thead th { position: sticky; top: 0; z-index: 1; }
+.pos-catalog td :focus-visible { scroll-margin-top: 3rem; }
+#cart-continue { margin-top: .85rem; }
+.catalog-mobile-pricing { display: none; }
+@media (max-width: 34rem) {
+  #products .catalog-pricing { display: none; }
+  .catalog-mobile-pricing { display: block; margin-top: .3rem; font-variant-numeric: tabular-nums; }
+  #products td.c { width: 1%; }
+}

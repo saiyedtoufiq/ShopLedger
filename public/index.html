@@ -90,19 +90,24 @@
       </div>
     </details>
 
-    <!-- TAB 1: NEW ORDER (POS) -->
-    <section id="view-new" class="tab-view">
+    <section id="view-new" class="tab-view" aria-label="New sale">
+      <ol class="checkout-steps" aria-label="Sale progress">
+        <li id="flow-products" aria-current="step"><span>1</span> Products</li>
+        <li id="flow-customer"><span>2</span> Customer</li>
+        <li id="flow-payment"><span>3</span> Payment</li>
+      </ol>
+
       <div class="cart-shortcut">
         <span>Total payable <strong id="shortcut-total">₹0.00</strong></span>
-        <a class="btn btn-primary" href="#checkout-title">Go to checkout</a>
+        <a class="btn btn-primary" href="#checkout-title">View cart</a>
       </div>
+
       <div class="pos-layout">
-        <!-- Left: Product Catalog -->
-        <div class="panel">
+        <form id="products-form" class="panel pos-stage" aria-labelledby="products-title">
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Products</h2>
-              <p class="panel-desc">Set a quantity to add an item to the cart.</p>
+              <h2 class="panel-title" id="products-title" tabindex="-1">Products</h2>
+              <p class="panel-desc">Search the catalog and set quantities.</p>
             </div>
             <button type="button" id="products-refresh" class="btn btn-ghost btn-sm">Refresh</button>
           </div>
@@ -116,31 +121,30 @@
           </div>
 
           <p id="catalog-state" class="state" role="status">Loading products…</p>
-          <div class="table-wrap" tabindex="-1">
+          <div class="table-wrap pos-catalog" tabindex="0" role="region" aria-label="Product results">
             <table id="products" class="data-table">
               <thead>
                 <tr>
                   <th scope="col">Product</th>
-                  <th scope="col" class="r">Price / stock</th>
+                  <th scope="col" class="r catalog-pricing">Price / stock</th>
                   <th scope="col" class="c">Qty</th>
                 </tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
-        </div>
-
-        <!-- Right: Billing Drawer -->
-        <aside class="panel pos-drawer">
-          <div class="panel-header">
-            <div>
-              <h2 class="panel-title" id="checkout-title" tabindex="-1">Cart and checkout</h2>
-              <p class="panel-desc">Review your items and choose a payment method.</p>
-            </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="clear-cart">Clear cart</button>
+          <div class="stage-footer">
+            <p id="products-step-error" class="state" role="status" tabindex="-1"></p>
+            <button class="btn btn-primary">Continue to customer</button>
           </div>
+        </form>
 
-          <form id="checkout-form" class="drawer-body" aria-labelledby="checkout-title" novalidate>
+        <form id="customer-form" class="panel pos-stage" aria-labelledby="customer-title" novalidate hidden>
+          <div class="panel-header"><div>
+            <h2 class="panel-title" id="customer-title" tabindex="-1">Customer details</h2>
+            <p class="panel-desc">Choose an account or enter details for this sale.</p>
+          </div></div>
+          <div class="drawer-body">
             <div class="form-group">
               <label for="customer-select">Customer account</label>
               <select id="customer-select" aria-describedby="checkout-account-info checkout-account-error">
@@ -151,16 +155,47 @@
             </div>
 
             <div class="form-group" id="walkin-name-group">
-              <label for="customer">Customer Name</label>
-              <input id="customer" type="text" placeholder="Walk-in Customer">
+              <label for="customer">Customer name</label>
+              <input id="customer" type="text" maxlength="120" autocomplete="name" aria-describedby="customer-error" placeholder="Walk-in customer">
+              <p id="customer-error" class="field-hint err"></p>
             </div>
 
+            <div class="form-row">
+              <div class="form-group">
+                <label for="customer-email">Email (optional)</label>
+                <input id="customer-email" type="email" autocomplete="email" maxlength="254" aria-describedby="customer-email-error">
+                <p id="customer-email-error" class="field-hint err"></p>
+              </div>
+              <div class="form-group">
+                <label for="customer-phone">Phone (optional)</label>
+                <input id="customer-phone" type="tel" autocomplete="tel" maxlength="28" aria-describedby="customer-phone-error">
+                <p id="customer-phone-error" class="field-hint err"></p>
+              </div>
+            </div>
+          </div>
+          <div class="stage-footer">
+            <button id="customer-back" type="button" class="btn btn-ghost">Back to products</button>
+            <button class="btn btn-primary">Continue to payment</button>
+          </div>
+        </form>
+
+        <section id="payment-step" class="panel pos-stage" aria-labelledby="payment-title" hidden>
+          <div class="panel-header"><div>
+            <h2 class="panel-title" id="payment-title" tabindex="-1">Payment</h2>
+            <p class="panel-desc" id="payment-customer"></p>
+          </div></div>
+          <form id="checkout-form" aria-labelledby="payment-title" novalidate>
+            <div class="drawer-body">
+              <div class="payment-due">
+                <span>Total payable</span>
+                <strong id="payment-total">₹0.00</strong>
+              </div>
             <div class="form-row">
               <div class="form-group">
                 <label for="payment-mode">Payment method</label>
                 <select id="payment-mode" aria-describedby="checkout-mode-error">
                   <option value="cash">Cash</option>
-                  <option value="upi">UPI QR</option>
+                  <option id="upi-payment-option" value="upi">UPI QR</option>
                   <option value="khata">Khata credit</option>
                 </select>
                 <p id="checkout-mode-error" class="field-hint err"></p>
@@ -174,23 +209,32 @@
               </div>
             </div>
 
-            <div class="form-group">
-              <label for="coupon">Coupon code</label>
-              <div class="coupon-input-row">
-                <input id="coupon" aria-describedby="coupon-feedback" type="text" placeholder="e.g. SAVE10, FLAT50">
-              </div>
-              <div class="promo-chips" id="promo-chips">
-                <button type="button" class="promo-chip" data-code="SAVE10" title="10% off above ₹500 (max ₹150)">SAVE10</button>
-                <button type="button" class="promo-chip" data-code="FLAT50" title="Flat ₹50 off above ₹300">FLAT50</button>
-                <button type="button" class="promo-chip" data-code="WELCOME" title="5% off welcome promo">WELCOME</button>
-                <button type="button" class="promo-chip" data-code="WHOLESALE15" title="15% off above ₹2000 (max ₹400)">WHOLESALE15</button>
-              </div>
-              <div id="coupon-feedback" class="field-hint" role="status"></div>
-              <button type="button" id="retry-preview" class="btn btn-ghost btn-sm" hidden>Retry Preview</button>
+              <p class="panel-desc" id="payment-instruction"></p>
             </div>
+            <div class="stage-footer">
+              <button id="payment-back" type="button" class="btn btn-ghost">Back to customer</button>
+              <button id="place" type="submit" class="btn btn-primary">Record cash payment</button>
+            </div>
+          </form>
+          <div id="sale-result" class="drawer-body" hidden>
+            <p id="sale-result-summary"></p>
+            <div class="filter-actions sale-result-actions">
+              <button id="sale-payment-status" type="button" class="btn btn-ghost" hidden>Open UPI payment</button>
+              <button id="next-sale" type="button" class="btn btn-primary">Start next sale</button>
+            </div>
+          </div>
+          <div id="msg" class="checkout-message" role="status" tabindex="-1"></div>
+        </section>
 
+        <aside id="pos-cart" class="panel pos-drawer" aria-labelledby="checkout-title">
+          <div class="panel-header">
+            <h2 class="panel-title" id="checkout-title" tabindex="-1">Cart summary</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="clear-cart">Clear cart</button>
+          </div>
+          <div class="drawer-body">
             <div class="cart-preview-box">
-              <div class="cart-preview-title">Cart items (<span id="cart-count">0</span>)</div>
+              <p id="cart-warning" class="state" role="status"></p>
+              <p class="cart-preview-title" id="cart-count">Cart items (0)</p>
               <div id="cart-items-list" class="cart-items-empty">Your cart is empty.</div>
 
               <div class="cart-totals">
@@ -221,15 +265,26 @@
               </div>
             </div>
 
-            <button id="place" type="submit" class="btn btn-primary btn-block">
-              Place order
-            </button>
+            <div class="form-group">
+              <label for="coupon">Coupon code</label>
+              <div class="coupon-input-row">
+                <input id="coupon" aria-describedby="coupon-feedback" type="text" placeholder="e.g. SAVE10, FLAT50">
+              </div>
+              <div class="promo-chips" id="promo-chips">
+                <button type="button" class="promo-chip" data-code="SAVE10" title="10% off above ₹500 (max ₹150)">SAVE10</button>
+                <button type="button" class="promo-chip" data-code="FLAT50" title="Flat ₹50 off above ₹300">FLAT50</button>
+                <button type="button" class="promo-chip" data-code="WELCOME" title="5% off welcome promo">WELCOME</button>
+                <button type="button" class="promo-chip" data-code="WHOLESALE15" title="15% off above ₹2000 (max ₹400)">WHOLESALE15</button>
+              </div>
+              <div id="coupon-feedback" class="field-hint" role="status"></div>
+              <button type="button" id="retry-preview" class="btn btn-ghost btn-sm" hidden>Retry Preview</button>
+            </div>
 
-            <div id="msg" role="status" tabindex="-1"></div>
-            <p id="cart-announcement" class="visually-hidden" role="status"></p>
-          </form>
+            <button id="cart-continue" type="submit" form="products-form" class="btn btn-primary btn-block">Continue to customer</button>
+          </div>
         </aside>
       </div>
+      <p id="cart-announcement" class="visually-hidden" role="status"></p>
     </section>
 
     <!-- TAB 2: ORDER HISTORY -->

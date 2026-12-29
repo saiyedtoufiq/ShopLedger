@@ -46,7 +46,7 @@ Preview and checkout round each line's gross amount to the nearest paisa, then c
 | --- | --- | --- |
 | `GET /api/orders` | Optional `search` (ID, customer, or coupon), `status` (`all`, `completed`, `pending`, `expired`, `cancelled`, or `refunds`), `from`, and `to` | Array of orders |
 | `GET /api/orders/:id` | Order ID | Stored order |
-| `POST /api/orders` | See example below | `201` with the saved order |
+| `POST /api/orders` | See example below. `customerEmail` and `customerPhone` are optional order contact details. | `201` with the saved order |
 | `POST /api/orders/:id/complete` | Empty JSON object | Completed order |
 | `POST /api/orders/:id/cancel` | Required string `reason` (1 to 500 characters) | Cancelled order with time and actor |
 | `POST /api/orders/:id/refund` | See refund actions below | Updated order with refund history |

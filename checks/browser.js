@@ -100,6 +100,9 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   assert.equal((await page.request.get('/api/staff')).status(), 403);
   assert.equal((await page.request.post('/api/staff', { data: { name: 'Unauthorized', role: 'cashier', password } })).status(), 403);
   await page.setViewportSize({ width: 320, height: 760 });
+  await press('#products-form button:has-text("Continue to customer")');
+  await wait('#products-step-error:focus');
+  assert.equal(await page.locator('#customer-form').isVisible(), false);
   await page.fill('#pos-search', 'Bulk');
   assert.ok(await page.locator('#qty-3').isVisible());
   assert.equal(await page.locator('#products').evaluate(table =>
@@ -128,10 +131,24 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   await wait('#coupon[aria-invalid="true"]');
   assert.ok(await page.locator('#coupon').getAttribute('aria-describedby'));
   await page.fill('#coupon', 'SAVE10');
+  await press('#products-form button:has-text("Continue to customer")');
+  await wait('#customer-title:focus');
+  await page.fill('#customer-email', 'invalid');
+  await press('#customer-form button:has-text("Continue to payment")');
+  await wait('#customer-email:focus[aria-invalid="true"]');
+  await page.fill('#customer-email', 'buyer@example.test');
+  await page.fill('#customer-phone', '+91 90000 00000');
+  await press('#customer-back');
+  assert.equal(await page.inputValue('#qty-1'), '1');
+  await press('#products-form button:has-text("Continue to customer")');
+  assert.equal(await page.inputValue('#customer-email'), 'buyer@example.test');
+  await press('#customer-form button:has-text("Continue to payment")');
+  await wait('#payment-title:focus');
   await page.selectOption('#payment-mode', 'khata');
   await press('#place');
   await wait('#customer-select:focus[aria-invalid="true"]');
   await page.selectOption('#customer-select', '1');
+  await press('#customer-form button:has-text("Continue to payment")');
   await wait('#preview-discount:has-text("150.00")');
   await audit('Checkout');
   assert.match(await page.locator('#cart-announcement').ariaSnapshot(), /status.*Total payable/s);
@@ -152,6 +169,9 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   const preview = await page.textContent('#preview-total');
   const order = await submit('#place', '/api/orders', 201);
   assert.equal(Number(preview.replace(/[^0-9.]/g, '')), order.total);
+  assert.equal(order.customerEmail, 'buyer@example.test');
+  assert.equal(order.customerPhone, '+91 90000 00000');
+  assert.equal((await store.read()).orders.find(item => item.id === order.id).customerEmail, order.customerEmail);
   const [invoice] = await Promise.all([page.waitForEvent('popup'), press('#msg a')]);
   await invoice.waitForLoadState();
   assert.ok((await invoice.textContent('.grand')).includes(order.total.toFixed(2)));
@@ -229,9 +249,12 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   await audit('Orders');
   assert.equal((await store.read()).customers[0].balance, -50);
   await press('#tab-new');
-  await page.fill('#coupon', '');
-  await page.selectOption('#payment-mode', 'upi');
+  await press('#next-sale');
   await page.press('#qty-1', 'ArrowUp');
+  await press('#products-form button:has-text("Continue to customer")');
+  await press('#customer-form button:has-text("Continue to payment")');
+  await wait('#payment-total:has-text("₹")');
+  await page.selectOption('#payment-mode', 'upi');
   const upi = await submit('#place', '/api/orders', 201);
   await wait('#upi-image');
   await audit('UPI');
@@ -342,12 +365,19 @@ test('keyboard checkout, invoice, GST, settlement, cancellation and simulated UP
   assert.equal(cashierProducts[0].stock, undefined);
   assert.ok(cashierProducts[0].sellable > 0);
   await cashier.press('#qty-1', 'ArrowUp');
+  await cashier.press('#products-form button:has-text("Continue to customer")', 'Enter');
+  await cashier.fill('#customer', 'Sample walk-in');
+  await cashier.press('#customer-form button:has-text("Continue to payment")', 'Enter');
+  await cashier.locator('#payment-total:has-text("₹")').waitFor();
   const [saleResponse] = await Promise.all([
     cashier.waitForResponse(response => response.url().endsWith('/api/orders') && response.request().method() === 'POST'),
     cashier.press('#place', 'Enter')
   ]);
   assert.equal(saleResponse.status(), 201);
   const cashierSale = await saleResponse.json();
+  assert.equal(cashierSale.paymentMode, 'cash');
+  assert.equal(cashierSale.customer, 'Sample walk-in');
+  assert.equal(cashierSale.status, 'completed');
   assert.equal((await cashier.request.get('/orders/' + cashierSale.id + '/invoice')).status(), 200);
   await cashier.press('#tab-orders', 'Enter');
   await cashier.locator('#orders tbody tr[data-row="' + cashierSale.id + '"]').waitFor();

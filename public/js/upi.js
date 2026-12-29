@@ -10,7 +10,7 @@ function resumeUpi() {
 
 function openUpi(id, initialAmount, trigger = document.activeElement) {
   if (upiDialog.open) return;
-  const action = trigger.id === 'place' ? null : trigger.getAttribute('onclick');
+  const action = ['place', 'sale-payment-status'].includes(trigger.id) ? null : trigger.getAttribute('onclick');
   const key = 'upi:' + session.name;
   sessionStorage.setItem(key, id);
   const version = ++upiVersion;
@@ -52,9 +52,12 @@ function openUpi(id, initialAmount, trigger = document.activeElement) {
         .find(button => button.getAttribute('onclick') === action);
       (rowAction || document.getElementById('screen-title')).focus();
     } else if (trigger.isConnected && trigger !== document.body && !trigger.disabled) {
-      trigger.focus();
+      if (trigger.getClientRects().length) trigger.focus();
+      else document.getElementById('next-sale').focus();
     } else if (document.getElementById('view-new').style.display !== 'none') {
-      document.getElementById('place').focus();
+      const place = document.getElementById('place');
+      if (place.getClientRects().length) place.focus();
+      else document.getElementById('next-sale').focus();
     } else {
       document.getElementById('screen-title').focus();
     }
@@ -140,6 +143,7 @@ function openUpi(id, initialAmount, trigger = document.activeElement) {
         retry.hidden = false;
         retry.onclick = () => refresh(attempt.qrId);
       }
+      if (typeof updateSavedUpi === 'function') updateSavedUpi(order, statuses[state]);
       loadProducts();
       loadDashboardSummary();
       if (document.getElementById('view-orders').style.display !== 'none') loadOrders();

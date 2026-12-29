@@ -151,6 +151,11 @@ test('checkout validates input and commits a retried sale only once', async (t) 
     items: [{ id: 1, qty: 1, price: 0.01 }, { id: 2, qty: 1 }],
     coupon: 'SAVE10', customerId: 1, customer: 'Ignored name', paymentMode: 'khata'
   };
+  for (const [field, value] of [['customerEmail', 'not-an-email'], ['customerPhone', '+1 ABC']]) {
+    const response = await post('/api/orders', { ...sale, [field]: value });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).field, field);
+  }
   for (const items of [null, {}, [null], [{ id: true, qty: 1 }], [{ id: 987, qty: 1 }],
     ...[undefined, 0, -1, 1.5, '1 box', true, [1]].map(qty => [{ id: 1, qty }])]) {
     for (const url of ['/api/orders', '/api/pricing/preview']) {

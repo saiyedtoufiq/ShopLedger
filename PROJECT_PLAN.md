@@ -149,3 +149,9 @@ Define the shared design and accessibility patterns in Module 11 early. Apply th
     - [x] Review against WCAG 2.2 Level AA, including text and control contrast, focus visibility, target size, and reflow. [W3C WCAG 2.2](https://www.w3.org/TR/WCAG22/)
     - [ ] Combine automated checks with manual keyboard and screen-reader walkthroughs for checkout, UPI, order history, and khata settlement.
     - [x] Test desktop, tablet, and mobile layouts, including browser zoom. Verify that long names, large amounts, narrow tables, and print layouts keep key information readable.
+
+- [x] **Module 12. Guided POS checkout**
+  1. [x] Build the products step with searchable stock, quantity controls, and a running cart total.
+  2. [x] Add the customer step with a name, optional email and phone, and support for existing accounts and walk-ins. Store supplied contact details on the order.
+  3. [x] Add the payment step with a final total, cash collection, and verified UPI QR checkout. Preserve existing khata and reservation workflows.
+  4. [x] Verify step navigation, mobile layout, saved customer details, cash and UPI checkout, invoice totals, and checkout retries in a disposable store.

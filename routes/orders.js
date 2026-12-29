@@ -82,7 +82,22 @@ router.post('/orders', requirePermission('sales'), transaction.route(['orders', 
   if (paymentMode === 'khata' && !customerId) {
     return { status: 400, body: { error: 'Select a registered Khata customer account for credit billing', field: 'customerId' } };
   }
+  if (!customerId && (customerName.length > 120 || /[\x00-\x1f\x7f]/.test(customerName))) {
+    return { status: 400, body: { error: 'Enter a customer name up to 120 characters without control characters.', field: 'customer' } };
+  }
   customerName = customerName || 'Walk-in';
+
+  const email = body.customerEmail === undefined ? '' :
+    typeof body.customerEmail === 'string' ? body.customerEmail.trim() : null;
+  if (email === null || (email && (email.length > 254 || !/^[^\s@<>\x00-\x1f\x7f]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i.test(email)))) {
+    return { status: 400, body: { error: 'Enter a valid email address.', field: 'customerEmail' } };
+  }
+  const phone = body.customerPhone === undefined ? '' :
+    typeof body.customerPhone === 'string' ? body.customerPhone.trim() : null;
+  if (phone === null || (phone && (phone.length > 28 || !/^\+?[0-9 ()-]+$/.test(phone) ||
+      !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))))) {
+    return { status: 400, body: { error: 'Enter a phone number with 7 to 15 digits.', field: 'customerPhone' } };
+  }
 
   var stock = inventory.check(db.products, items);
   if (!stock.ok) {
@@ -105,6 +120,8 @@ router.post('/orders', requirePermission('sales'), transaction.route(['orders', 
 
   var order = orders.add(db, {
     customer: customerName,
+    customerEmail: email,
+    customerPhone: phone,
     customerId: customerId,
     paymentMode: paymentMode,
     status: status,

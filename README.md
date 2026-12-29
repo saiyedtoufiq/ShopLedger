@@ -54,7 +54,7 @@ See the [refund workflow](docs/API.md#refund-verification) for manual verificati
 
 | Area | What you can do |
 | --- | --- |
-| New Order (POS) | Find products by name, SKU, category, or HSN. Add quantities, preview discounts and GST, and record cash, UPI, or khata sales. |
+| New Order (POS) | Add products and review the cart, enter customer details, then record cash or khata or open the UPI QR. Optional email and phone are saved with the order. |
 | Order History | Search by ID, customer or coupon. Filter by status and inclusive dates. Complete reservations, cancel orders, or record external UPI refunds. See the [order workflow](docs/API.md#reservations-and-full-cancellations). |
 | Customer Khata | Manage accounts, settle outstanding balances including archived accounts, and print or download [dated statements](docs/API.md#customer-accounts-and-statements). |
 | Activity | Managers and administrators can search by actor, action, record and inclusive Indian dates. |

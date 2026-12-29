@@ -7,6 +7,9 @@ var customersList = [];
 var previewVersion = 0;
 var pendingCheckout = null;
 var checkoutInFlight = false;
+let checkoutStep = 'products';
+let savedSale = null;
+let cartPreviewReady = false;
 
 function canAccess(grant) {
   return session?.permissions.includes(grant) === true;
@@ -201,13 +204,16 @@ function renderCatalogTable() {
     var reservedNote = p.reserved ? '<div class="prod-cat">Physical: ' + orderText(p.stock) + ' · Reserved: ' + orderText(p.reserved) + '</div>' : '';
     var curQty = cartQuantities[p.id] || 0;
     var disabled = pendingCheckout || !sellable ? ' disabled' : '';
+    var availability = stockBadge(sellable, curQty, p.reorderLevel);
 
     html += '<tr data-row="' + Number(p.id) + '">' +
       '<th scope="row"><span class="sku-code">' + orderText(p.sku) + '</span><span class="prod-name">' + orderText(p.name) + '</span>' +
       '<div class="prod-cat">' + orderText(p.category) + ' · per ' + orderText(p.unit || 'unit') + '</div>' +
-      '<div class="prod-cat">HSN ' + orderText(p.hsn) + ' · ' + orderText(p.gstPercent) + '% GST</div></th>' +
-      '<td class="r"><strong>' + fmtMoney(p.price) + '</strong><div id="stock-' + Number(p.id) +
-      '">' + stockBadge(sellable, curQty, p.reorderLevel) + '</div>' + reservedNote + '</td>' +
+      '<div class="prod-cat">HSN ' + orderText(p.hsn) + ' · ' + orderText(p.gstPercent) + '% GST</div>' +
+      '<div class="catalog-mobile-pricing"><strong>' + fmtMoney(p.price) + '</strong><div id="mobile-stock-' +
+      Number(p.id) + '">' + availability + '</div>' + reservedNote + '</div></th>' +
+      '<td class="r catalog-pricing"><strong>' + fmtMoney(p.price) + '</strong><div id="stock-' + Number(p.id) +
+      '">' + availability + '</div>' + reservedNote + '</td>' +
       '<td class="c">' +
       '<div class="qty-stepper">' +
       '<button type="button" class="qty-btn" aria-label="Decrease quantity for ' + orderText(p.name) + '"' + (pendingCheckout || !curQty ? ' disabled' : '') + ' onclick="stepQty(' + Number(p.id) + ', -1)">-</button>' +
@@ -246,8 +252,13 @@ window.onQtyInput = function (productId, rawVal) {
   if (val === (cartQuantities[productId] || 0)) return;
   if (val) cartQuantities[productId] = val;
   else delete cartQuantities[productId];
-  var badge = document.getElementById('stock-' + productId);
-  if (badge) badge.innerHTML = stockBadge(limit, val, product.reorderLevel);
+  showState('products-step-error', '');
+  showState('cart-warning', '');
+  const availability = stockBadge(limit, val, product.reorderLevel);
+  for (const prefix of ['stock-', 'mobile-stock-']) {
+    const badge = document.getElementById(prefix + productId);
+    if (badge) badge.innerHTML = availability;
+  }
   updateCartPreview();
 };
 
@@ -271,6 +282,7 @@ function getSelectedCartItems() {
 
 function updateCartPreview() {
   var version = ++previewVersion;
+  cartPreviewReady = false;
   var items = getSelectedCartItems();
   var lines = items.map(function (item) { return { id: item.id, qty: item.qty }; });
   var countEl = document.getElementById('cart-count');
@@ -289,7 +301,7 @@ function updateCartPreview() {
   for (var i = 0; i < items.length; i++) {
     totalUnits += items[i].qty;
   }
-  countEl.textContent = items.length + ' SKUs, ' + totalUnits + ' units';
+  countEl.textContent = 'Cart items (' + totalUnits + ')';
 
   document.getElementById('preview-subtotal').textContent = items.length ? '—' : '₹0.00';
   document.getElementById('preview-discount').textContent = items.length ? '—' : '-₹0.00';
@@ -321,6 +333,7 @@ function updateCartPreview() {
       return;
     }
     var t = res.totals;
+    cartPreviewReady = res.couponStatus?.valid !== false;
     renderCartItems(listEl, items, t.lines);
     document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
     document.getElementById('preview-discount').textContent = '-' + fmtMoney(t.discount);
@@ -349,6 +362,7 @@ function updateCartPreview() {
 function setCartTotal(value) {
   document.getElementById('preview-total').textContent = value;
   document.getElementById('shortcut-total').textContent = value;
+  document.getElementById('payment-total').textContent = value;
 }
 
 function renderCartItems(listEl, items, lines) {
@@ -410,6 +424,7 @@ function loadProducts() {
         var msg = document.getElementById('msg');
         msg.className = 'err';
         msg.textContent = 'Stock changed. Quantities were reduced to available stock. Review the cart before placing the order.';
+        showState('cart-warning', msg.textContent, 'error');
       }
       updateCartPreview();
     }
@@ -942,6 +957,9 @@ function loadStaff() {
   });
 }
 
+document.getElementById('pos-search').onkeydown = event => {
+  if (event.key === 'Enter') event.preventDefault();
+};
 document.getElementById('pos-search').oninput = function () {
   renderCatalogTable();
 };
@@ -983,56 +1001,143 @@ function syncCheckoutAccount() {
   }
 }
 
+const checkoutPanels = {
+  products: ['products-form', 'products-title'],
+  customer: ['customer-form', 'customer-title'],
+  payment: ['payment-step', 'payment-title']
+};
+const checkoutFeedback = {
+  'customer-select': 'checkout-account-error', customer: 'customer-error',
+  'customer-email': 'customer-email-error', 'customer-phone': 'customer-phone-error',
+  'payment-mode': 'checkout-mode-error', coupon: 'coupon-feedback'
+};
+
 function checkoutFieldFeedback(id, message = '') {
-  const feedback = {
-    'customer-select': 'checkout-account-error',
-    'payment-mode': 'checkout-mode-error',
-    coupon: 'coupon-feedback'
-  }[id];
-  if (!feedback) return;
   const field = document.getElementById(id);
-  const hint = document.getElementById(feedback);
   if (message) field.setAttribute('aria-invalid', 'true');
   else field.removeAttribute('aria-invalid');
+  const hint = document.getElementById(checkoutFeedback[id]);
   hint.textContent = message;
   hint.className = message ? 'field-hint err' : 'field-hint';
 }
 
+function showCheckoutStep(step, focus = true) {
+  checkoutStep = step;
+  document.getElementById('cart-continue').hidden = step !== 'products';
+  for (const [name, [panel]] of Object.entries(checkoutPanels)) {
+    document.getElementById(panel).hidden = name !== step;
+    const indicator = document.getElementById('flow-' + name);
+    if (name === step) indicator.setAttribute('aria-current', 'step');
+    else indicator.removeAttribute('aria-current');
+  }
+  const account = customersList.find(item => item.id === Number(document.getElementById('customer-select').value));
+  document.getElementById('payment-customer').textContent =
+    account?.name || document.getElementById('customer').value.trim() || 'Walk-in customer';
+  if (step === 'payment') renderCheckoutControls();
+  if (focus) document.getElementById(checkoutPanels[step][1]).focus();
+}
+
+document.getElementById('products-form').onsubmit = event => {
+  event.preventDefault();
+  if (!getSelectedCartItems().length) {
+    showState('products-step-error', 'Add at least one product to continue.', 'error');
+    document.getElementById('products-step-error').focus();
+    return;
+  }
+  showState('products-step-error', '');
+  showCheckoutStep('customer');
+};
+
+function validateCustomerStep() {
+  const name = document.getElementById('customer');
+  const email = document.getElementById('customer-email');
+  const phone = document.getElementById('customer-phone');
+  const number = phone.value.trim();
+  const digits = number.replace(/\D/g, '');
+  const checks = [
+    [name, !document.getElementById('customer-select').value && name.value.trim().length > 120,
+      'Enter a customer name up to 120 characters.'],
+    [email, email.value && (email.validity.typeMismatch || email.value.length > 254), 'Enter a valid email address.'],
+    [phone, number && (number.length > 28 || !/^\+?[0-9 ()-]+$/.test(number) || digits.length < 7 || digits.length > 15),
+      'Enter a phone number with 7 to 15 digits.']
+  ];
+  for (const [field, invalid, message] of checks) checkoutFieldFeedback(field.id, invalid ? message : '');
+  const failed = checks.find(([, invalid]) => invalid);
+  if (failed) failed[0].focus();
+  return !failed;
+}
+
+document.getElementById('customer-form').onsubmit = event => {
+  event.preventDefault();
+  if (validateCustomerStep()) showCheckoutStep('payment');
+};
+
+document.getElementById('customer-back').onclick = () => showCheckoutStep('products');
+document.getElementById('payment-back').onclick = () => {
+  if (!pendingCheckout) showCheckoutStep('customer');
+};
 document.getElementById('customer-select').onchange = () => {
   syncCheckoutAccount();
   checkoutFieldFeedback('customer-select');
 };
+for (const id of ['customer', 'customer-email', 'customer-phone']) {
+  document.getElementById(id).oninput = () => checkoutFieldFeedback(id);
+}
 
-document.getElementById('clear-cart').onclick = function () {
-  if (pendingCheckout) return;
+function resetSale() {
   cartQuantities = {};
-  document.getElementById('coupon').value = '';
-  document.getElementById('customer').value = '';
-  document.getElementById('customer-select').value = '';
-  syncCheckoutAccount();
-  document.getElementById('msg').className = '';
+  for (const id of ['coupon', 'customer', 'customer-select', 'customer-email', 'customer-phone']) {
+    document.getElementById(id).value = '';
+    checkoutFieldFeedback(id);
+  }
+  document.getElementById('payment-mode').value = 'cash';
+  document.getElementById('order-status').value = 'completed';
+  document.getElementById('msg').className = 'checkout-message';
   document.getElementById('msg').innerHTML = '';
-  checkoutFieldFeedback('customer-select');
   checkoutFieldFeedback('payment-mode');
-  renderCatalogTable();
+  showState('products-step-error', '');
+  showState('cart-warning', '');
+  savedSale = null;
+  syncCheckoutAccount();
+  renderCheckoutControls();
   updateCartPreview();
+  showCheckoutStep('products');
+}
+
+document.getElementById('clear-cart').onclick = () => {
+  if (!pendingCheckout) resetSale();
+};
+document.getElementById('next-sale').onclick = resetSale;
+document.getElementById('sale-payment-status').onclick = () => {
+  if (savedSale?.paymentMode === 'upi') openUpi(savedSale.id, savedSale.total);
 };
 
 function renderCheckoutControls() {
-  var locked = Boolean(pendingCheckout);
-  document.querySelectorAll('.remove-item').forEach(function (button) {
-    button.disabled = locked;
-  });
-  ['clear-cart', 'customer-select', 'customer', 'payment-mode', 'order-status', 'coupon'].forEach(function (id) {
+  const locked = Boolean(pendingCheckout);
+  document.querySelectorAll('.remove-item').forEach(button => { button.disabled = locked; });
+  for (const id of ['clear-cart', 'customer-select', 'customer', 'customer-email', 'customer-phone',
+    'payment-mode', 'order-status', 'coupon', 'payment-back']) {
     document.getElementById(id).disabled = locked;
-  });
-  var button = document.getElementById('place');
-  var qr = document.getElementById('payment-mode').value === 'upi';
-  document.getElementById('order-status').disabled = locked || qr;
+  }
+  document.querySelectorAll('.promo-chip').forEach(button => { button.disabled = locked; });
+  const button = document.getElementById('place');
+  const mode = document.getElementById('payment-mode').value;
+  const pending = document.getElementById('order-status').value === 'pending';
+  document.getElementById('order-status').disabled = locked || mode === 'upi';
   button.setAttribute('aria-disabled', String(checkoutInFlight));
-  button.textContent = checkoutInFlight ? 'Saving Order…' :
-    locked ? 'Retry Checkout' : qr ? 'Show UPI QR' :
-    document.getElementById('order-status').value === 'pending' ? 'Reserve Stock' : 'Place order';
+  button.textContent = checkoutInFlight ? 'Saving order…' :
+    locked ? 'Retry Checkout' : mode === 'upi' ? 'Show UPI QR' :
+    pending ? 'Reserve Stock' : mode === 'khata' ? 'Record khata sale' : 'Record cash payment';
+  document.getElementById('payment-instruction').textContent = mode === 'upi'
+    ? 'Scan the QR code and wait for payment confirmation.'
+    : pending ? 'Payment is due when the reservation is completed.'
+      : mode === 'khata' ? 'The total will be charged to the selected customer account.'
+        : 'Collect the total in cash before recording payment.';
+  document.getElementById('checkout-form').hidden = Boolean(savedSale);
+  document.getElementById('sale-result').hidden = !savedSale;
+  document.getElementById('pos-cart').hidden = Boolean(savedSale);
+  document.querySelector('.cart-shortcut').hidden = Boolean(savedSale);
+  document.getElementById('view-new').classList.toggle('sale-finished', Boolean(savedSale));
   renderCatalogTable();
 }
 
@@ -1044,35 +1149,66 @@ document.getElementById('payment-mode').onchange = () => {
 };
 document.getElementById('order-status').onchange = renderCheckoutControls;
 
+function updateSavedUpi(order, statusText) {
+  if (savedSale?.id !== order.id) return;
+  savedSale.status = order.status;
+  const confirmed = order.status === 'completed' && !order.upiReviews?.length;
+  document.getElementById('sale-payment-status').hidden = confirmed || order.status === 'cancelled';
+  document.getElementById('sale-result-summary').textContent = '#' + order.id + ' · ' + fmtMoney(order.total) +
+    (confirmed ? ' · Paid by UPI' : '');
+  const msg = document.getElementById('msg');
+  if (confirmed) showSaleInvoice(order);
+  else if (statusText && msg.textContent !== statusText) {
+    msg.className = 'checkout-message state';
+    msg.textContent = statusText;
+  }
+}
+
+function showSaleInvoice(order) {
+  const msg = document.getElementById('msg');
+  msg.className = 'ok checkout-message';
+  msg.innerHTML = 'Order #' + Number(order.id) + ' completed. ' +
+    '<a href="/orders/' + Number(order.id) + '/invoice" target="_blank">Open GST invoice &nearr;</a>';
+}
+
 document.getElementById('checkout-form').onsubmit = function (event) {
   event.preventDefault();
-  if (checkoutInFlight) return;
-  var msg = document.getElementById('msg');
+  if (checkoutInFlight || savedSale || checkoutStep !== 'payment') return;
+  const msg = document.getElementById('msg');
   if (!pendingCheckout) {
-    var items = getSelectedCartItems().map(function (item) { return { id: item.id, qty: item.qty }; });
+    const items = getSelectedCartItems().map(item => ({ id: item.id, qty: item.qty }));
     if (!items.length) {
-      msg.className = 'err';
-      msg.textContent = 'Pick at least one item from the catalog.';
-      msg.focus();
+      showCheckoutStep('products');
+      showState('products-step-error', 'Add at least one product to continue.', 'error');
+      document.getElementById('products-step-error').focus();
       return;
     }
 
-    var key = requestKey();
-    var selectedCustId = document.getElementById('customer-select').value;
-    if (document.getElementById('payment-mode').value === 'khata' && !selectedCustId) {
+    const selectedCustId = document.getElementById('customer-select').value;
+    const paymentMode = document.getElementById('payment-mode').value;
+    if (paymentMode === 'khata' && !selectedCustId) {
       checkoutFieldFeedback('customer-select', 'Choose a customer account for a khata sale.');
+      showCheckoutStep('customer', false);
       document.getElementById('customer-select').focus();
+      return;
+    }
+    if (!cartPreviewReady) {
+      msg.className = 'err checkout-message';
+      msg.textContent = 'Check the cart summary and wait for a valid total before recording payment.';
+      msg.focus();
       return;
     }
     checkoutFieldFeedback('customer-select');
     checkoutFieldFeedback('payment-mode');
     pendingCheckout = {
-      key: key,
+      key: requestKey(),
       payload: {
-        items: items,
+        items,
         customerId: selectedCustId ? Number(selectedCustId) : null,
         customer: document.getElementById('customer').value,
-        paymentMode: document.getElementById('payment-mode').value,
+        customerEmail: document.getElementById('customer-email').value.trim(),
+        customerPhone: document.getElementById('customer-phone').value.trim(),
+        paymentMode,
         status: document.getElementById('order-status').value,
         coupon: document.getElementById('coupon').value
       }
@@ -1080,7 +1216,7 @@ document.getElementById('checkout-form').onsubmit = function (event) {
   }
 
   checkoutInFlight = true;
-  msg.className = '';
+  msg.className = 'state checkout-message';
   msg.textContent = 'Saving order…';
   const submitter = event.submitter || document.getElementById('place');
   if (document.getElementById('checkout-form').contains(document.activeElement)) submitter.focus();
@@ -1090,34 +1226,42 @@ document.getElementById('checkout-form').onsubmit = function (event) {
     let invalidField;
     if (status === 201 && res && Number.isSafeInteger(res.id) && Number.isFinite(res.total)) {
       pendingCheckout = null;
+      savedSale = res;
       cartQuantities = {};
-      msg.className = 'ok';
+      document.getElementById('sale-result-summary').textContent = '#' + res.id + ' · ' + fmtMoney(res.total);
+      document.getElementById('sale-payment-status').hidden = !res.upi;
+      msg.className = 'state checkout-message';
       if (res.upi) {
-        msg.textContent = 'Order #' + Number(res.id) + ' · Reopen UPI status in Order History.';
-        openUpi(res.id, res.total, submitter);
+        msg.textContent = 'Waiting for verified UPI payment.';
       } else if (res.status === 'pending') {
-        msg.textContent = 'Order #' + Number(res.id) + ' reserved until ' + orderTime(res.expiresAt) +
+        msg.textContent = 'Order #' + res.id + ' reserved until ' + orderTime(res.expiresAt) +
           '. Complete or cancel it in Order History.';
-      } else msg.innerHTML = '<strong>Order #' + Number(res.id) + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
-        ' &middot; <a href="/orders/' + Number(res.id) + '/invoice" target="_blank">Open GST Invoice &nearr;</a>';
+      } else showSaleInvoice(res);
       loadProducts();
       updateCartPreview();
       loadDashboardSummary();
       loadCustomersDropdown();
-    } else if ((status === 400 || status === 409) && res && res.error) {
+    } else if ((status === 400 || status === 409) && res?.error) {
       pendingCheckout = null;
-      msg.className = 'err';
-      invalidField = { customerId: 'customer-select', paymentMode: 'payment-mode', coupon: 'coupon' }[res.field];
+      msg.className = 'err checkout-message';
+      invalidField = { customerId: 'customer-select', customer: 'customer',
+        customerEmail: 'customer-email', customerPhone: 'customer-phone',
+        paymentMode: 'payment-mode', coupon: 'coupon' }[res.field];
       if (invalidField) checkoutFieldFeedback(invalidField, res.error);
-      msg.textContent = invalidField ? 'Check the highlighted checkout field.' : res.error;
+      msg.textContent = res.error;
       if (status === 409 && !invalidField) loadProducts();
     } else {
-      msg.className = 'err';
+      msg.className = 'err checkout-message';
       msg.textContent = 'Could not confirm whether the order was saved. Use Retry Checkout to check the same order.';
     }
     renderCheckoutControls();
-    if (invalidField && document.activeElement === submitter) document.getElementById(invalidField).focus();
-    else if (document.activeElement === document.body && msg.getClientRects().length) msg.focus();
+    if (savedSale && document.getElementById('view-new').style.display !== 'none') {
+      if (savedSale.upi) openUpi(savedSale.id, savedSale.total, document.getElementById('sale-payment-status'));
+      else msg.focus();
+    } else if (invalidField && document.activeElement === submitter) {
+      if (invalidField.startsWith('customer')) showCheckoutStep('customer', false);
+      document.getElementById(invalidField).focus();
+    } else if (document.activeElement === document.body && msg.getClientRects().length) msg.focus();
   }, pendingCheckout.key);
 };
 
@@ -1155,6 +1299,9 @@ function startSession(account) {
   if (previousName && previousName !== account.name) return window.location.reload();
   previousName = account.name;
   session = account;
+  const upiOption = document.getElementById('upi-payment-option');
+  upiOption.disabled = !account.sandbox;
+  upiOption.textContent = account.sandbox ? 'UPI QR' : 'UPI QR (unavailable)';
   document.body.className = '';
   applyAccess();
   document.getElementById('screen-title').focus({ preventScroll: true });
